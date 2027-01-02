@@ -1,4 +1,4 @@
-import { mount, platform, signal, Storage, Text, View } from "nsh";
+import { host, mount, platform, signal, Storage, Text, View } from "nsh";
 import { NoticeToast } from "../ui/notice-toast";
 import type { DshStore } from "../../shared/app-store";
 import type { RemoteAccountSnapshot } from "../../shared/contracts/remote-account";
@@ -66,7 +66,8 @@ mount(() => {
     setTimeout(() => starting.set(false), 4500);
   });
   const store = {
-    settings: () => ({ lang: "zh-CN" }),
+    settings: () => ({ lang: host.params.lang ?? "zh-CN" }),
+    backend: { localFootprint: async () => JSON.stringify(host.params.footprint ?? {}) },
     starting,
     runtime: () => ({ connected: connected(), profile: "fixture" }),
     catalogErrors,

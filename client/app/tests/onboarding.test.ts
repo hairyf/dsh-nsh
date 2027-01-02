@@ -221,7 +221,7 @@ test("phone: the local link opens setup, account login and provider cancellation
 });
 
 test("phone: large provider actions wrap on a narrow screen and stay left aligned", async () => {
-  const app = await open(fixture, { platform: "ios", width: 320, height: 740, fontScale: 1.4, reducedMotion: true });
+  const app = await open(fixture, { platform: "ios", width: 320, height: 900, fontScale: 1.4, reducedMotion: true, host: { params: { lang: "en" } } });
   await app.waitFor("id:onboarding-run-local");
   await app.press("id:onboarding-run-local");
   await app.press("id:local-install-start");

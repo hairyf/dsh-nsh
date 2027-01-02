@@ -1,4 +1,4 @@
-import { mount, signal, Text, View } from "nsh";
+import { host, mount, signal, Text, View } from "nsh";
 import { Button } from "../../components/gallery-ui/index";
 import type { DshStore } from "../../shared/app-store";
 import { LocalInstall } from "../pages/local-install";
@@ -11,7 +11,7 @@ mount(() => {
   const store = {
     settings: () => ({ lang: language() }),
     backend: { async localFootprint() {
-      return JSON.stringify({ freeStorageBytes: 0, unpackedBytes: 512 * 1024 ** 2, totalMemoryBytes: 8 * 1024 ** 3 });
+      return JSON.stringify(host.params.footprint ?? {});
     } },
     pairedComputers: () => state() === "remote" ? [{ connected: true }] : [],
     runtime: () => ({ connected: ["remote", "ready"].includes(state()), dshBin: state() === "remote" ? "/remote/dsh" : null }),

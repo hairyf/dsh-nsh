@@ -101,7 +101,7 @@ function Login(p: { store: DshStore; onOther: () => void; setup?: RuntimeSetup }
       ? t("正在检查模型…", "Checking models…")
       : retry()
         ? t("重新检查模型", "Check models again")
-        : t("登录 DeepSeek", "Sign in to DeepSeek");
+        : t("登录 DeepSeek", platform.desktop ? "Sign in to DeepSeek" : "DeepSeek login");
   return (
     <View style={{ flex: 1 }}>
       <OnboardingSlide
@@ -144,7 +144,7 @@ function Login(p: { store: DshStore; onOther: () => void; setup?: RuntimeSetup }
               openWith="app"
               onOpen={p.onOther}
               accessibilityLabel={t("选择其他提供商", "Choose another provider")}
-              style={{ minHeight: 44, justifyContent: "center", paddingHorizontal: 0 }}
+              style={{ minHeight: 44, maxWidth: "100%", justifyContent: "center", paddingHorizontal: 0 }}
             >
               <Text style={{ color: colors.accent, fontSize: 15, fontWeight: "500" }}>
                 {t("选择其他提供商", "Choose another provider")}
