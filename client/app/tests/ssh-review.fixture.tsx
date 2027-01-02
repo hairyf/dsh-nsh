@@ -1,4 +1,4 @@
-import { mount, signal, View, Text } from "nsh";
+import { host, mount, signal, View, Text } from "nsh";
 import { Button } from "nsh/base";
 import type { DshStore } from "../../shared/app-store";
 import type { Remote } from "../features/ssh-workspace/rpc";
@@ -11,8 +11,10 @@ mount(() => {
   // Keep the transcript on the previous local cwd to exercise the interval
   // before a newly selected SSH session's transcript has arrived.
   const session = signal("local");
+  const active = signal(true);
   const requests = signal<string[]>([]);
   const store = {
+    deviceScope: () => "fixture",
     transcript: () => ({ cwd: "/local", changes: [], running: false }),
     activeSessionId: session,
     sessions: () => [{ id: "remote", workspaceId: workspace.id, cwd: path }],
@@ -22,6 +24,9 @@ mount(() => {
     requestAsync: async (action: string, args: { cwd: string }) => {
       requests.update((items) => [...items, "local:" + args.cwd]);
       if (args.cwd !== "/local" || action !== "git/review") throw Error("unexpected local action");
+      if (host.params.failure) throw Error("Git failed (exit code: 128): permission denied");
+      if (host.params.nonRepo && requests().length === 1)
+        return { root: "/local", isRepo: false, branch: "", fingerprint: "", files: [] };
       return { root: "/local", branch: "main", fingerprint: "fixture", files: [] };
     },
   } as unknown as DshStore;
@@ -42,6 +47,8 @@ mount(() => {
       async call(op: string, args: { path?: string; scope?: string }) {
         await Promise.resolve();
         requests.update((items) => [...items, [id, op, args.path].filter(Boolean).join(":")]);
+        if (op === "git" && host.params.nonRepo)
+          return { isRepo: false, scoped: true, branch: "", truncated: false, changes: [] };
         if (op === "git")
           return {
             isRepo: true,
@@ -67,6 +74,7 @@ mount(() => {
   return (
     <View style={{ flex: 1 }}>
       <Review
+        active={active()}
         model={{
           store,
           t: (cn) => cn,
@@ -95,6 +103,11 @@ mount(() => {
         <Button testID="local" onPress={() => session.set("local")}>
           <Text>Local</Text>
         </Button>
+        <If when={host.params.nonRepo}>
+          <Button testID="toggle-review" onPress={() => active.set(!active())}>
+            <Text>Tab</Text>
+          </Button>
+        </If>
       </View>
       <Text testID="log">{requests().join(",")}</Text>
     </View>

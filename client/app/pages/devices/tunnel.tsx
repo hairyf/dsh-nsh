@@ -9,7 +9,13 @@ import { Caption, Heading } from "./parts";
 
 export type PairMode = "local" | TunnelMode;
 
-type Props = { store: DshStore; controller: GatewayController; mode: () => PairMode };
+type Props = {
+  store: DshStore;
+  controller: GatewayController;
+  mode: () => PairMode;
+  now: () => number;
+  useIroh: () => void;
+};
 
 function failureMessage(
   code: GatewayTunnel["error"],
@@ -52,8 +58,8 @@ function failureMessage(
       );
     case "rate-limit":
       return t(
-        "Cloudflare 请求过多，请稍后重试或使用 iroh / 自定义隧道。",
-        "Cloudflare rate limit reached. Retry later or use iroh or a custom tunnel.",
+        "Cloudflare 暂时限制新建隧道（429）。可改用 iroh 跨网连接。",
+        "Cloudflare is limiting new tunnels (429). Use iroh to connect across networks.",
       );
     default:
       return t(
@@ -86,6 +92,9 @@ export function TunnelSetup(p: Props) {
   const pending = () =>
     phase() === "starting" || phase() === "downloading" || phase() === "verifying";
   const failed = () => phase() === "error" && tunnel()?.mode === p.mode();
+  const limited = () => p.mode() === "quick" && failed() && tunnel()?.error === "rate-limit";
+  const retryIn = () =>
+    limited() ? Math.max(0, Math.ceil(((tunnel()?.retryAt ?? 0) - p.now()) / 1000)) : 0;
   const tcp = () => /^tcp:\/\//i.test(address().trim());
   const origin = () => (tcp() ? "tcp" : "http") + "://127.0.0.1:" + tunnel()?.localPort;
   const copy = async () => {
@@ -100,7 +109,7 @@ export function TunnelSetup(p: Props) {
       );
   };
   const start = () => {
-    if (tunnelBusy(p.mode()) || !tunnel() || legacyBusy() || pending()) return;
+    if (tunnelBusy(p.mode()) || !tunnel() || legacyBusy() || pending() || retryIn()) return;
     if (iroh()) return configureTunnel({ mode: "iroh" });
     if (!custom()) return configureTunnel({ mode: "quick" });
     const url = normalizedTunnelUrl(address());
@@ -111,6 +120,8 @@ export function TunnelSetup(p: Props) {
     configureTunnel({ mode: "custom", url });
   };
   const startLabel = () => {
+    if (retryIn())
+      return t("本机重试倒计时 " + retryIn() + " 秒", "Local retry in " + retryIn() + "s");
     if (failed()) return t("重试", "Retry");
     if (iroh()) return t("开启 iroh 连接", "Start iroh");
     if (custom()) return t("生成隧道二维码", "Create tunnel QR code");
@@ -237,8 +248,17 @@ export function TunnelSetup(p: Props) {
             <If when={failed()}>
               <Caption error text={failureMessage(tunnel()?.error, p.mode(), t)} />
             </If>
+            <If when={limited()}>
+              <Button
+                testID="devices-tunnel-iroh"
+                label={t("改用 iroh", "Use iroh")}
+                onPress={p.useIroh}
+              />
+            </If>
             <Button
               testID="devices-tunnel-start"
+              variant={limited() ? "secondary" : "primary"}
+              disabled={retryIn() > 0}
               busy={tunnelBusy(p.mode())}
               label={startLabel()}
               onPress={start}
