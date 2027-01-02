@@ -121,7 +121,7 @@ for (const [platform, width, colorScheme] of [
   test(`classic: reopen a conversation during sync (${platform} ${width})`, async () => {
     const app = await open(fixture, { ...desktop, platform, width, height: 802, colorScheme });
     const syncing = "text:Syncing conversation…";
-    const progress = ["3/3", "All done", "Fix startup", "Run checks", "75%", "Report"];
+    const progress = ["3/3", "Fix startup", "75%", "Report"];
     function checkProgress(visible: boolean) {
       if (platform === "windows") expect(app.accessibility("id:app-composer-plus")?.selected).toBe(visible);
       else expect(app.shows("text:Plan mode")).toBe(visible);
@@ -129,7 +129,7 @@ for (const [platform, width, colorScheme] of [
     }
     const layout = () => [
       app.layout("id:app-message-list")!.height,
-      app.layout("text:All done")!.y,
+      app.layout("id:composer-status-todos")!.y,
     ];
     await app.keyboard.press("mod+shift+1");
     await app.waitFor(syncing);
@@ -146,9 +146,16 @@ for (const [platform, width, colorScheme] of [
     expect(app.shows(syncing)).toBe(false);
     checkProgress(true);
     expect(layout()).toEqual(before);
-    await app.press("text:All done");
+    await app.press("id:composer-status-todos");
     await app.waitFor("text:Verify startup");
-    await app.press("text:All done");
+    const trigger = app.layout("id:composer-status-todos")!;
+    const goal = app.layout("id:composer-status-goal")!;
+    expect(goal.x).toBe(app.layout("id:app-composer-surface")!.x);
+    expect(trigger.y).toBe(goal.y);
+    expect(app.layout("id:app-message-list")!.height).toBe(before[0]);
+    if (platform === "windows") await app.keyboard.press("escape");
+    else await app.back();
+    await app.waitFor("text:Verify startup", { state: "gone" });
     await app.keyboard.press("mod+shift+3");
     await app.waitFor("text:Snapshot 2");
     expect(layout()).toEqual(before);
@@ -194,11 +201,11 @@ test("classic: oversized messages leave room for cached tasks", async () => {
   const app = await open(fixture, desktop);
   await app.keyboard.press("mod+shift+1");
   await app.keyboard.press("mod+shift+3");
-  await app.waitFor("text:All done");
+  await app.waitFor("id:composer-status-todos");
   await app.keyboard.press("mod+shift+6");
   await app.keyboard.press("mod+shift+2");
   await app.keyboard.press("mod+shift+1");
-  await app.waitFor("text:All done");
+  await app.waitFor("id:composer-status-todos");
   expect(app.shows("text:Syncing conversation…")).toBe(true);
 });
 

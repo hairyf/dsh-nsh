@@ -100,16 +100,6 @@ impl DshNshService {
                 "plugins/incompatible-version"
             );
         }
-        let watch = match action {
-            "mcp/list" => Some("connectors/watchServers"),
-            "mcp/status" => Some("mcpManager/watch"),
-            _ => None,
-        };
-        if let Some(endpoint) = watch {
-            return timeout(Duration::from_secs(15), first_snapshot(&conn, endpoint))
-                .await
-                .map_err(|_| anyhow!("{endpoint}: timed out waiting for a snapshot"))?;
-        }
         let mut params = params;
         // Review the compatible exact target before the UI asks for consent.
         if action == "plugins/inspect" {
@@ -202,7 +192,7 @@ async fn check_profile_lock(path: &std::path::Path, profile: &str) -> Result<()>
     Ok(())
 }
 
-fn fields(params: &Value, keys: &[&str]) -> Value {
+pub(super) fn fields(params: &Value, keys: &[&str]) -> Value {
     let mut result = json!({});
     for &key in keys {
         if !params[key].is_null() {
@@ -212,7 +202,7 @@ fn fields(params: &Value, keys: &[&str]) -> Value {
     result
 }
 
-fn enabled(p: &Value) -> Result<bool> {
+pub(super) fn enabled(p: &Value) -> Result<bool> {
     p["enabled"]
         .as_bool()
         .ok_or_else(|| anyhow!("missing required boolean `enabled`"))
@@ -227,43 +217,6 @@ fn request(action: &str, p: &Value) -> Result<Call> {
         "schedules/save" | "schedules/delete" | "schedules/run" | "schedules/history" => {
             return schedule_request(action, p);
         }
-        "mcp/save" => {
-            require_str(p, "revision")?;
-            ensure!(p["draft"].is_object(), "missing MCP draft");
-            if !p["id"].is_null() {
-                require_str(p, "id")?;
-            }
-            // Credential references and user-entered secrets go only to the Host.
-            (
-                "connectors/saveServer",
-                fields(p, &["draft", "revision", "id"]),
-            )
-        }
-        "mcp/delete" | "mcp/toggle" => {
-            let mut args =
-                json!({"id":require_str(p,"id")?, "revision":require_str(p,"revision")?});
-            if action == "mcp/toggle" {
-                args["enabled"] = enabled(p)?.into();
-                ("connectors/setServerEnabled", args)
-            } else {
-                ("connectors/removeServer", args)
-            }
-        }
-        "mcp/scanImports" => ("connectors/scanImports", json!({})),
-        "mcp/importDetected" => {
-            let items = p["picks"]
-                .as_array()
-                .ok_or_else(|| anyhow!("missing MCP import picks"))?;
-            let mut picks = Vec::with_capacity(items.len());
-            for item in items {
-                picks.push(
-                    json!({"id":require_str(item,"id")?, "digest":require_str(item,"digest")?}),
-                );
-            }
-            ("connectors/importServers", json!({"picks":picks}))
-        }
-        "mcp/restart" => ("mcpManager/restart", json!({"name":require_str(p,"name")?})),
-        "mcp/probe" => ("mcpManager/probe", json!({"name":require_str(p,"name")?})),
         "plugins/list" => ("pluginManager/listPlugins", json!({})),
         "plugins/bundles" | "plugins/market" => ("pluginManager/listBundles", json!({})),
         "plugins/toggle" => (
@@ -424,8 +377,7 @@ fn response(action: &str, endpoint: &str, p: &Value, mut value: Value) -> Result
         );
     }
     match action {
-        "schedules/list" | "plugins/list" | "plugins/bundles" | "mcp/scanImports"
-        | "mcp/importDetected" => {
+        "schedules/list" | "plugins/list" | "plugins/bundles" => {
             ensure!(value.is_array(), "{endpoint}: invalid list");
         }
         "schedules/delete" => {
@@ -484,89 +436,4 @@ fn response(action: &str, endpoint: &str, p: &Value, mut value: Value) -> Result
         _ => {}
     }
     Ok(value)
-}
-
-// The gateway can be ready before the Connectors plugin finishes loading.
-// Only retry a missing read endpoint, never a write or a Host refusal.
-async fn first_snapshot(conn: &DshConnection, endpoint: &str) -> Result<Value> {
-    let snapshot = watch_snapshot(conn, endpoint).await?;
-    if endpoint != "connectors/watchServers" || !snapshot.is_null() {
-        return Ok(snapshot);
-    }
-    retry_connector_watch(|| watch_snapshot(conn, endpoint)).await
-}
-
-async fn retry_connector_watch<F: Future<Output = Result<Value>>>(
-    mut read: impl FnMut() -> F,
-) -> Result<Value> {
-    for delay in [100, 300, 600] {
-        tokio::time::sleep(Duration::from_millis(delay)).await;
-        let snapshot = read().await?;
-        if !snapshot.is_null() {
-            return Ok(snapshot);
-        }
-    }
-    bail!("connectors/watchServers: gateway/invocation-unavailable: enable the official DSH Connectors bundle and refresh")
-}
-
-pub(super) async fn watch_snapshot(conn: &DshConnection, endpoint: &str) -> Result<Value> {
-    let (tx, mut rx) = conn.open_mux().await?;
-    let open = |name: &str| -> Result<String> {
-        let stream = Uuid::new_v4().to_string();
-        tx.send(json!({"type":"open", "streamId":stream, "endpoint":name, "payload":{"args":{}}}))?;
-        Ok(stream)
-    };
-    let events = open("$events")?;
-    let mut watch = None;
-    while let Some(frame) = rx.recv().await {
-        let is_watch = watch.as_ref() == Some(&frame.stream_id);
-        if !is_watch && frame.stream_id != events {
-            continue;
-        }
-        if frame.kind != "item" {
-            let error = frame.error.unwrap_or_default();
-            let code = error["code"].as_str().unwrap_or("stream ended");
-            if is_watch
-                && endpoint == "connectors/watchServers"
-                && code == "gateway/invocation-unavailable"
-                && error["details"]["endpoint"] == endpoint
-            {
-                return Ok(Value::Null);
-            }
-            bail!(
-                "{endpoint}: {code}: {}",
-                error["message"].as_str().unwrap_or("no snapshot")
-            );
-        }
-        let value = frame.value.unwrap_or_default();
-        if !is_watch {
-            if watch.is_none() {
-                ensure!(value["type"] == "ready", "{endpoint}: expected Host ready");
-                watch = Some(open(endpoint)?);
-            }
-            continue;
-        }
-        // This dedicated mux has no further subscribers. Let the writer drain
-        // cancel before dropping the reader (which would abort an idle socket).
-        let _ = tx.send(json!({"type":"cancel", "streamId":frame.stream_id}));
-        drop(tx);
-        while rx.recv().await.is_some() {}
-        if endpoint == "workspace/follow" {
-            ensure!(value["type"] == "baseline", "{endpoint}: expected baseline");
-            return Ok(value["value"].clone());
-        }
-        if endpoint == "connectors/watchServers" {
-            ensure!(
-                value["available"] == false
-                    || (value["available"] == true
-                        && value["revision"].is_string()
-                        && value["servers"].is_array()),
-                "{endpoint}: invalid snapshot"
-            );
-        } else {
-            ensure!(value.is_array(), "{endpoint}: invalid snapshot");
-        }
-        return Ok(value);
-    }
-    bail!("{endpoint}: disconnected before snapshot")
 }

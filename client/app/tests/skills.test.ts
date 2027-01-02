@@ -5,7 +5,7 @@ for (const [platform, width, fontScale] of [["android", 300, 1], ["ios", 360, 1.
     const app = await open("./skills.fixture.tsx", { platform, width, height: 900, fontScale, reducedMotion: true });
     await app.press("id:library-tab-skills");
     await app.waitFor("id:skills-create");
-    for (const id of ["library-tab-connectors", "skills-repository", "skills-create"]) {
+    for (const id of ["library-tab-example", "skills-repository", "skills-create"]) {
       const action = app.layout("id:" + id)!;
       expect(action.x + action.width <= width - 16).toBe(true);
     }

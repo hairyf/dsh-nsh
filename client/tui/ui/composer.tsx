@@ -430,7 +430,7 @@ export function TuiComposer(props: ComposerProps) {
     if (!enabled() || composing() || store.sending() || clipboard.busy() || tools.active()) return;
     const hasImages = store.draftImages().length > 0;
     const slot = panelCommandSlot(store, /^\/(\S+)/.exec(text)?.[1].toLowerCase());
-    if (slot && (hasImages || store.quotedText())) {
+    if (slot?.attachmentWarning && (hasImages || store.quotedText())) {
       store.showNotice(slot.label, t(...slot.attachmentWarning), "warning");
       return;
     }

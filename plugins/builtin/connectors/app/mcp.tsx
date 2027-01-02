@@ -1,4 +1,3 @@
-import { Slot } from "../../inject/slots";
 import { cleanup, computed, signal, Text, View } from "nsh";
 import { Button as NativeButton, Checkbox, Switch } from "nsh/base";
 import {
@@ -14,10 +13,8 @@ import {
   switchLook,
   toastText,
   toastTitle,
-} from "../../components/gallery-ui";
-import { PathLabel } from "../../components/native/path-label";
-import { LibraryItemExtras, LibrarySections } from "../../inject/library";
-import type { LibrarySectionProps } from "../../inject/app-types";
+} from "../../../../client/components/gallery-ui";
+import { PathLabel } from "../../../../client/components/native/path-label";
 import type {
   McpDraft,
   McpField,
@@ -26,21 +23,22 @@ import type {
   McpServer,
   McpSource,
   McpStatus,
-} from "../../shared/contracts/management";
-import { mcpDraft } from "../../shared/management";
-import { Tool } from "../features/sessions/controls";
-import { createFilePicker, FilePickerDialog, storePickerSource } from "../ui/file-picker";
-import { showAppNotice } from "../ui/notice-toast";
-import { Actions, Field, Note, type PageProps, Preference, Remove, translator } from "./layout";
+} from "../../../../client/shared/contracts/management";
+import { mcpDraft, createMcpManager, type McpManager } from "../shared/manager";
+import type { SlotProps } from "@dsh-nsh/extensions";
+import { Tool } from "../../../../client/app/features/sessions/controls";
+import { createFilePicker, FilePickerDialog, storePickerSource } from "../../../../client/app/ui/file-picker";
+import { showAppNotice } from "../../../../client/app/ui/notice-toast";
+import { Actions, Field, Note, type PageProps, Preference, Remove, translator } from "../../../../client/app/pages/layout";
 import {
   LibraryCard,
   libraryCardButton,
   LibraryDialog,
   LibraryIcon,
   LibrarySection,
-} from "./library-layout";
+} from "../../../../client/app/pages/library-layout";
 
-type ConnectorProps = Omit<LibrarySectionProps, "actions">;
+type ConnectorProps = {store: SlotProps["store"]; library: NonNullable<SlotProps["library"]>};
 type DialogProps = Pick<PageProps, "store"> & { close: () => void };
 
 function serverNameKey(name: string) {
@@ -98,13 +96,15 @@ function LocalCommands(p: DialogProps & { commands: string[]; confirm: () => voi
   );
 }
 
-export function ConnectorsContent(p: ConnectorProps) {
+export function ConnectorsContent(p: SlotProps) {
+  const { Slot, library } = p;
+  if (!library) return null;
   const scope = () => JSON.stringify([p.store.deviceScope(), p.store.runtime().profile]);
   return (
     <Each of={[scope()]} key={(key) => key}>
       {() => (
         <>
-          <ConnectorsPage {...p} />
+          <ConnectorsPage library={library} store={p.store} />
           <Slot name="connectors.custom" store={p.store} />
         </>
       )}
@@ -113,10 +113,10 @@ export function ConnectorsContent(p: ConnectorProps) {
 }
 
 function ConnectorsPage(p: ConnectorProps) {
+  const { Sections: LibrarySections, single, narrow, install } = p.library;
   const s = p.store,
-    m = s.management,
+    m = createMcpManager(s),
     t = translator(s);
-  m.observe(s, () => "mcp");
   const panel = signal<"add" | "import" | McpServer | null>(null);
   const enabling = signal<{ id: string; revision: string; command: string } | null>(null);
   const close = () => panel.set(null);
@@ -124,7 +124,7 @@ function ConnectorsPage(p: ConnectorProps) {
     const current = panel();
     return current && typeof current === "object" ? current : undefined;
   };
-  const refresh = () => void m.refresh("mcp", s.runtime().connected);
+  const refresh = () => void m.refresh();
   const importing = t("导入 MCP 服务器", "Import MCP servers");
   const adding = t("添加 MCP 服务器", "Add MCP server");
   const actions = (
@@ -132,14 +132,14 @@ function ConnectorsPage(p: ConnectorProps) {
       <Button
         testID="mcp-import"
         variant="secondary"
-        label={p.narrow ? t("导入", "Import") : importing}
+        label={narrow() ? t("导入", "Import") : importing}
         accessibilityLabel={importing}
         onPress={() => panel.set("import")}
       />
       <Button
         testID="mcp-add"
         icon="plus"
-        label={p.narrow ? t("添加", "Add") : adding}
+        label={narrow() ? t("添加", "Add") : adding}
         accessibilityLabel={adding}
         onPress={() => panel.set("add")}
       />
@@ -194,7 +194,7 @@ function ConnectorsPage(p: ConnectorProps) {
           accessibilityLabel={t("启用 ", "Enable ") + server().name}
           checked={enabled()}
           {...switchLook(enabled)}
-          disabled={working() || !!m.loading().mcp}
+          disabled={working() || !!m.loading()}
           onChange={({ checked }) => toggle(checked)}
         />
       </LibraryCard>
@@ -205,10 +205,10 @@ function ConnectorsPage(p: ConnectorProps) {
       <LibrarySections
         page="connectors"
         store={s}
-        narrow={p.narrow}
-        single={p.single}
+        narrow={narrow()}
+        single={single()}
         actions={actions}
-        install={p.install}
+        install={install}
       />
       <LibrarySection
         id="mcp-custom"
@@ -219,11 +219,11 @@ function ConnectorsPage(p: ConnectorProps) {
             name="reload"
             testID="mcp-refresh"
             label={t("刷新", "Refresh")}
-            disabled={!!m.loading().mcp}
+            disabled={!!m.loading()}
             onPress={refresh}
           />
         }
-        single={p.single}
+        single={single()}
         items={m.servers()}
         itemKey={(item) => item.id}
         render={renderServer}
@@ -231,11 +231,11 @@ function ConnectorsPage(p: ConnectorProps) {
           <If when={!m.servers().length}>
             <View style={{ paddingHorizontal: 10 }}>
               <If
-                when={m.loading().mcp}
+                when={m.loading()}
                 else={
                   <Note
-                    error={!!m.errors().mcp}
-                    text={m.errors().mcp || t("还没有自定义服务器。", "No custom servers yet.")}
+                    error={!!m.error()}
+                    text={m.error() || t("还没有自定义服务器。", "No custom servers yet.")}
                   />
                 }
               >
@@ -250,22 +250,22 @@ function ConnectorsPage(p: ConnectorProps) {
           id="mcp-runtime"
           title={t("运行状态", "Runtime status")}
           t={t}
-          single={p.single}
+          single={single()}
           items={unlisted()}
           itemKey={(item) => item.name}
           render={(item) => (
             <View style={{ paddingHorizontal: 10, gap: 4 }}>
               <Text style={toastTitle()}>{item().name}</Text>
-              <RuntimeStatus store={s} item={item()} />
+              <RuntimeStatus manager={m} store={s} item={item()} />
             </View>
           )}
         />
       </If>
       <If when={panel() === "import"}>
-        <ImportDialog store={s} close={close} />
+        <ImportDialog manager={m} store={s} close={close} />
       </If>
       <If when={panel() === "add" || !!selected()}>
-        <McpForm store={s} close={close} initial={selected()} />
+        <McpForm library={p.library} manager={m} store={s} close={close} initial={selected()} />
       </If>
       <If when={enabling()}>
         <LocalCommands
@@ -283,9 +283,9 @@ function ConnectorsPage(p: ConnectorProps) {
   );
 }
 
-function RuntimeStatus(p: Pick<PageProps, "store"> & { item: McpStatus }) {
+function RuntimeStatus(p: Pick<PageProps, "store"> & { item: McpStatus; manager: McpManager }) {
   const t = translator(p.store),
-    m = p.store.management;
+    m = p.manager;
   const status = () => p.item.status;
   return (
     <>
@@ -361,18 +361,20 @@ function ConnectionTest(p: Pick<PageProps, "store"> & { name: string; disabled: 
   );
 }
 
-function McpForm(p: DialogProps & { initial?: McpServer }) {
+function McpForm(p: DialogProps & Pick<ConnectorProps, "library"> & { manager: McpManager; initial?: McpServer }) {
   const t = translator(p.store),
-    m = p.store.management,
+    m = p.manager,
     initial = p.initial;
   const originalRevision = m.revision();
   const revision = () => (initial ? originalRevision : m.revision());
+  const { ItemExtras: LibraryItemExtras } = p.library;
   const original = mcpDraft(initial);
   const draft = signal(original);
   const confirming = signal(false);
   const patch = (fields: Partial<McpDraft>) => draft.update((old) => ({ ...old, ...fields }));
   const stdio = () => draft().transport === "stdio";
   const picker = createFilePicker(t);
+  cleanup(() => picker.cancel());
   const selectCwd = async () => {
     const [cwd] = await picker
       .pick({
@@ -398,7 +400,7 @@ function McpForm(p: DialogProps & { initial?: McpServer }) {
       );
   const save = async () => {
     const version = revision();
-    if (version === null || m.loading().mcp || duplicate()) return;
+    if (version === null || m.loading() || duplicate()) return;
     if (await m.saveServer({ ...draft(), name: draft().name.trim() }, version, initial?.id))
       p.close();
   };
@@ -411,7 +413,7 @@ function McpForm(p: DialogProps & { initial?: McpServer }) {
   const busy = () => m.busy("mcp/save") || !!(initial && m.busy("mcp:" + initial.id));
   const valid = () =>
     revision() !== null &&
-    !m.loading().mcp &&
+    !m.loading() &&
     !busy() &&
     !duplicate() &&
     !!draft().name.trim() &&
@@ -454,7 +456,7 @@ function McpForm(p: DialogProps & { initial?: McpServer }) {
         <Note text={initial!.error!} error />
       </If>
       <Each of={runtime()} key={(row) => row.name}>
-        {(row) => <RuntimeStatus store={p.store} item={row()} />}
+        {(row) => <RuntimeStatus manager={m} store={p.store} item={row()} />}
       </Each>
       <If when={initial?.raw?.oauth && initial.state === "on"}>
         <LibraryItemExtras store={p.store} page="connectors" itemKey={"mcp:" + initial!.name} />
@@ -469,7 +471,7 @@ function McpForm(p: DialogProps & { initial?: McpServer }) {
       <If when={revision() === null}>
         <Note
           text={
-            m.errors().mcp ||
+            m.error() ||
             t(
               "可以先填写，连接到 DSH 并刷新配置后即可保存。",
               "Fill in the form now. Connect to DSH and refresh settings to save.",
@@ -481,8 +483,8 @@ function McpForm(p: DialogProps & { initial?: McpServer }) {
           label={t("刷新", "Refresh")}
           icon="reload"
           variant="secondary"
-          busy={!!m.loading().mcp}
-          onPress={() => void m.refresh("mcp", p.store.runtime().connected)}
+          busy={!!m.loading()}
+          onPress={() => void m.refresh()}
         />
       </If>
       <If when={editable}>
@@ -663,9 +665,9 @@ function ImportCommand(p: { command: string; zh: boolean }) {
   );
 }
 
-function ImportDialog(p: DialogProps) {
+function ImportDialog(p: DialogProps & { manager: McpManager }) {
   const t = translator(p.store),
-    m = p.store.management;
+    m = p.manager;
   const zh = () => p.store.settings().lang === "zh-CN";
   const sources = signal<McpSource[]>([]);
   const active = signal("");

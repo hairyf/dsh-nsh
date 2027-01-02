@@ -262,7 +262,6 @@ export const SLASH_COMMANDS: readonly SlashCommand[] = [
 
   tools("hooks", "钩子", "查看钩子状态", "Inspect hooks"),
   tools("schedule", "定时任务", "管理定时任务", "Manage scheduled tasks", undefined, ["schedules"]),
-  tools("mcp", "MCP", "查看 MCP 服务器状态", "Inspect MCP servers"),
   tools("skills", "技能", "列出可用技能", "List available skills"),
   tools("plugin", "插件", "管理插件，查看信息和诊断报告", "Manage plugins and inspect diagnostics", "[list|info <name>|install <spec>|diagnostics]", ["plugins"]),
   ui("panel", "侧栏", "切换、聚焦或放大侧栏", "Toggle, focus or zoom the side panel", "[toggle|focus|zoom]"),

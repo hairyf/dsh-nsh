@@ -1,4 +1,4 @@
-import { createPanelSlots, tuiPanels } from "../../inject/panels";
+import { createPanelSlots, tuiPanels, panelCommandSlot } from "../../inject/panels";
 import { cleanup, computed, effect, keymap, linkedSignal, signal, type ViewRef } from "nsh";
 import type { DshStore } from "../../shared/app-store";
 import type { FilePreviewRequest } from "../../shared/contracts/rpc";
@@ -55,7 +55,7 @@ export function createSidePanel(
   const focused = () => focus() && split();
   const slots = createPanelSlots(store, id => split() && activePanel() === id);
   const pluginPanel = () => slots().get(activePanel());
-  const pending = computed(() => focused() && enabled() && !!pluginPanel()?.pending());
+  const pending = computed(() => focused() && enabled() && !!pluginPanel()?.pending?.());
   const chatColumns = () => geometry()?.chat ?? columns();
   const panelColumns = () => geometry()?.panel ?? 0;
   let panelView: ViewRef | undefined;
@@ -122,9 +122,16 @@ export function createSidePanel(
     const arg = raw.trim().toLowerCase();
     if (arg === "toggle") { toggleOpen(); return true; }
     if (!available()) return false;
-    if (arg === "zoom") { ensureOpen(); toggleZoom(); return true; }
-    const alias = arg === "trajectory" ? "trace" : arg === "task-timeline" ? "timeline" : arg;
-    const target = !arg || arg === "focus" ? activePanel() : panels().find(p => p.id === alias || p.short === alias)?.id;
+    if (arg === "zoom") {
+      ensureOpen();
+      toggleZoom();
+      return true;
+    }
+    const alias = arg === "trajectory" ? "trace" : (panelCommandSlot(store, arg)?.id ?? arg);
+    const target =
+      !arg || arg === "focus"
+        ? activePanel()
+        : panels().find((p) => p.id === alias || p.short === alias)?.id;
     if (!target) return false;
     openPanel(target);
     return true;

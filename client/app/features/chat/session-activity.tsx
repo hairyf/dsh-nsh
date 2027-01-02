@@ -42,6 +42,7 @@ export function SessionActivity(p: { stats: SessionStats; zh: boolean; sessionId
       open={open() && details().length > 0}
       onOpenChange={(event) => open.set(event.open)}
       placement="top"
+      offset={6}
       align="end"
       popupStyle={popoverLook({ width: Math.min(viewport().width - 24, 318) })}
       trigger={

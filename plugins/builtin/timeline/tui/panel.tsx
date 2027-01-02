@@ -9,9 +9,8 @@ import {
   Press,
   Row,
   type Surface,
-} from "./surface";
+} from "../../../../client/tui/side-panel/surface";
 
-export { TrajectoryPanel } from "./trace-panel";
 
 export function TimelinePanel(props: { ctx: Surface }) {
   const plan = () => props.ctx.store.transcript().timeline;

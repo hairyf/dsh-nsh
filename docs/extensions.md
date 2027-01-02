@@ -190,6 +190,7 @@ ctx.actions.register({
 | `app.palette` | `palette: { kind, loading, rows(s, close) }` — 支持 `keywords`/`note`/`checked`/`disabled`，配合命令。 |
 | `app.session.leading` / `header` | 共用 `sessionBadge(p)`（按 `header` 区分）；leading 读 `session` 快照（内置/归档优先），header 时快照可缺省。 |
 | `app.session.hover` | `sessionHover(s, item) => { icon, label, note } \| null` — 悬停只读摘要。 |
+| `app.composer.status` | `composerStatus(store, openPanel)` 返回 `{ icon, label, value?, onPress }` 或 `null`。状态行统一处理窄屏与更多菜单，`openPanel("progress")` 打开会话进度。 |
 | `app.composer.end` / `dock` | `composerEnd: ({ Trigger }) => ...`（右侧入口，继承宽度/无障碍）；`composerDock`（工具行下方）。 |
 | `app.mode` | `mode: ({ Frame }) => ...` — 提供 `ModeLayout` 状态；按 `scope` 存草稿，`suspended()` 收弹层，`modeSessionIds` 隔离会话，`notifications.accepts`/`subscribe` 分发通知。 |
 | `app.settings` | `settings: t => [{ id, title, icon, detail, keywords, render }]` — `select(id)` 组内导航，`openSettings?.(目标)` 支持 `providers`、`provider:提供商ID`、`plugin:示例:页面`、`configuration:包名`，`navigate?.(page)` 打开宿主页面，`settingsGroupTitle` 覆写组标题。 |
@@ -331,6 +332,7 @@ const Match: import("@dsh-nsh/extensions").SlotComponent = (p) => <ctx.ui.Badge 
 | `plugins.item` / `tab` | list·root | 列表分组前条目 / 搜索工具行切换入口，读 `query` |
 | `plugins.item.control` / `preview` | keyed·root | 卡片操作控件 / 标题行预览，按包名，读 `bundle`；`key: "dsh-plugin-example"` |
 | `plugins.row.config` | keyed·root | 组件行配置，`key` 为 `row.rowId`，读 `row`/`bundle`；`key: "org-example-dsh-greeting"` |
+| `plugins.library.page` | keyed·root | 扩展库标签页。通过 `library.tab` 声明入口和可选命令，键对应 `library.page`。通过 `library` 使用 `single()`、`narrow()`、`install`、`Sections` 与 `ItemExtras`。`key: "example"` |
 | `plugins.section.detail` | keyed·root | 详情页专属分区，按包名，读 `bundle`；`key: "dsh-plugin-example"` |
 
 </details>
@@ -383,7 +385,7 @@ const Match: import("@dsh-nsh/extensions").SlotComponent = (p) => <ctx.ui.Badge 
 | 槽位 | 类型·作用域 | 说明 / 附加字段 / 示例键或 select |
 | --- | --- | --- |
 | `conversation.input.activity` / `attachments` | single·session / session-maybe | 附件后草稿前状态区（`embedded`）/ 接管已选文件列表 |
-| `conversation.input.dock` / `overlay` | list·session | 输入工具行下（`composer.dock` 前）/ 工具栏下弹层（可返 `Sheet`） |
+| `conversation.input.dock` / `overlay` | list·session | 输入工具行下，可调 `openPanel` 打开面板/ 工具栏下弹层（可返 `Sheet`） |
 | `conversation.input.left` / `right` | list·session | 权限按钮前短按钮 / 内置扩展动作前控件 |
 | `conversation.input.model` / `label` / `teamIcon` | single·session | 整个模型选择器（`label`/`open()`）/ 内部触发（`model`/`label`）/ 团队图标（`model`） |
 | `conversation.input.model.options` / `pane` | list·session / keyed·session | 模型浮层底部选项 / 自定义面板（`key: "model"`），读 `rows`/`close()` |
@@ -401,6 +403,7 @@ const Match: import("@dsh-nsh/extensions").SlotComponent = (p) => <ctx.ui.Badge 
 | `conversation.session.panel.activity.item.actions` / `details` | keyed·session | 标题后动作 / 展开详情，读 `activity`/`kind`；`key: "subagents"` |
 | `conversation.session.panel.activity.item.content` / `status` | keyed·session | 活动行标题（`activity.title`/`kind`）/ 替换状态（`activity.status`）；`key: "jobs"` |
 | `conversation.session.panel.environment.row` / `section` | list·session | 概览环境信息行 / 追加概览分组，读 `details` |
+| `conversation.session.panel.progress` | list·session | 会话进度分区。可用 `select` 在没有内容时返回 undefined，保留空状态。 |
 | `conversation.session.panel.section.actions` | keyed·session | 分组标题动作，读 `kind`，调 `showAll()`；`key: "subagents"` |
 
 </details>

@@ -14,6 +14,7 @@ type PluginMountPoint =
   | "app.session.hover"
   | "app.composer.end"
   | "app.composer.dock"
+  | "app.composer.status"
   | "app.mode"
   | "app.settings"
   | "app.configuration"
@@ -198,9 +199,18 @@ export interface WorkspaceProvider {
   sessionNotice?: (detail: string | undefined, zh: boolean) => string | undefined;
 }
 
+export interface ComposerStatus {
+  icon: IconName;
+  label: string;
+  value?: string;
+  onPress(): void;
+}
+
 export interface AppPluginAdapter {
   library?: {
     page: string;
+    /** Expose a library tab with a matching plugins.library.page slot. */
+    tab?: { command?: string };
     section: (props: LibrarySectionProps) => JSX.Element;
     itemExtras?: (props: LibraryItemProps) => JSX.Element;
   };
@@ -255,6 +265,7 @@ export interface AppPluginAdapter {
   /** Read the listed summary only. Hovering must never open a session. */
   sessionHover?: (store: DshStore, session: SessionSummary) => SessionHoverItem | null;
   composerEnd?: (props: ComposerEndProps) => JSX.Element;
+  composerStatus?: (store: DshStore, openPanel: (id: string) => void) => ComposerStatus | null;
   composerDock?: (props: { store: DshStore }) => JSX.Element;
   mode?: (props: ModeProps) => JSX.Element;
   /** Host sessions owned by the mode even when it uses a shared project folder. */

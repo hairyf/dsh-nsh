@@ -1,3 +1,4 @@
+import { Slot } from "../../../inject/slots";
 import { shortPath } from "../../../components/native/path-label";
 import { AgentStatus } from './agent-status';
 import { computed, signal, Text, View } from "nsh";
@@ -10,7 +11,7 @@ type Props = { model: DetailData };
 const done = (v: TodoItem) => v.status === "done" || v.status === "completed";
 const active = (v: TodoItem) => v.status === "in_progress" || v.status === "in-progress" || v.status === "running";
 
-function Todos(p: { title: string; items: (TodoItem & { note?: string; parentId?: string | null })[] }) {
+export function Todos(p: { title: string; items: (TodoItem & { note?: string; parentId?: string | null })[] }) {
   const count = () => p.items.filter(done).length;
   return <Group title={p.title} trailing={<View style={row}>
     <Text style={note()}>{`${count()}/${p.items.length}`}</Text>
@@ -37,12 +38,8 @@ export function Progress(p: Props) {
   const { store, t } = p.model;
   const chat = store.conversation;
   const goal = () => chat().goal;
-  const plan = () => chat().timeline;
   const phase = () => goal().paused ? t("已暂停", "Paused") : goal().phase === "active" || (!goal().phase && goal().active) ? t("进行中", "In progress") : goal().phase;
   return <View style={{ gap: 24 }}>
-    <If when={!goal().objective && !chat().planMode && !chat().todos.length && !plan().tasks.length && !plan().planTitle}>
-      <Empty icon="checkbox" title={t("还没有目标或待办", "No goal or to-dos yet")} hint={t("对话中的目标和待办会显示在这里。", "Goals and to-dos for this chat will appear here.")} />
-    </If>
     <If when={goal().objective}>
       <Group title={t("目标", "Goal")}>
         <View style={{ padding: 16, gap: 14 }}>
@@ -54,12 +51,11 @@ export function Progress(p: Props) {
     <If when={chat().planMode}><View style={{ ...card(), ...row, padding: 16 }}>
       <Icon name="lists" size={18} tint={colors.text} /><Text style={body()}>{t("计划模式", "Plan mode")}</Text>
     </View></If>
-    <If when={plan().planTitle && !plan().tasks.length}>
-      <View style={{ ...card(), padding: 16 }}><Text style={body()}>{plan().planTitle}</Text></View>
+    <Slot name="conversation.session.panel.progress" store={store}>
+    <If when={!goal().objective && !chat().planMode && !chat().todos.length}>
+      <Empty icon="checkbox" title={t("还没有目标或待办", "No goal or to-dos yet")} hint={t("对话中的目标和待办会显示在这里。", "Goals and to-dos for this chat will appear here.")} />
     </If>
-    <If when={plan().tasks.length}>
-      <Todos title={plan().planTitle || t("计划", "Plan")} items={plan().tasks} />
-    </If>
+    </Slot>
     <If when={chat().todos.length}><Todos title={t("待办", "To-dos")} items={chat().todos} /></If>
   </View>;
 }

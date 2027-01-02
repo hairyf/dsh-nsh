@@ -255,8 +255,9 @@ test("a developer can add plugins without certifying pending IDs or accepting an
 
 test("every DSH slot has a native outlet and a documented usage", () => {
   const names = new Set<string>();
-  for (const file of new Bun.Glob("client/app/**/*.tsx").scanSync(repo)) {
-    if (file.replaceAll("\\", "/").includes("/tests/")) continue;
+  const outlets = ["client/app/**/*.tsx", "plugins/builtin/*/app/**/*.tsx"];
+  for (const file of outlets.flatMap((pattern) => [...new Bun.Glob(pattern).scanSync(repo)])) {
+    if (file.replaceAll("\\", "/").includes("/tests/") || file.endsWith(".fixture.tsx")) continue;
     for (const [, name] of read(join(repo, file)).matchAll(/<Slot\s+name="([^"]+)"/g))
       names.add(name);
   }

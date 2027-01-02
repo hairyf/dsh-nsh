@@ -2,6 +2,8 @@ use serde_json::Value;
 
 #[path = "../../../runtime/archive/server/runtime.rs"]
 mod archive;
+#[path = "../../../plugins/builtin/connectors/server/imports.rs"]
+mod connector_imports;
 #[path = "../../../plugins/builtin/cua-animations/server/companions.rs"]
 mod cua;
 #[path = "../../../plugins/builtin/exec-host/server/runtime.rs"]
@@ -18,6 +20,8 @@ mod profile;
 mod remote_bash;
 #[path = "../../../plugins/builtin/rewind/server/runtime.rs"]
 mod rewind;
+#[path = "../../../plugins/builtin/timeline/server/transcript.rs"]
+pub(crate) mod timeline;
 #[path = "../../../plugins/builtin/rewind/server/transcript.rs"]
 mod transcript;
 
@@ -25,6 +29,7 @@ pub(crate) struct HostConfig {
     pub(crate) ssh_password_hosts: bool,
 }
 
+pub use connector_imports::scan_external_mcp_imports;
 pub(super) use cua::COMPANIONS;
 pub(crate) use exec_host::{
     enabled as exec_host_enabled, hosts_file as ssh_hosts_file, local_workspaces,

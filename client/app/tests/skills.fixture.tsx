@@ -1,6 +1,7 @@
 import { keymap, mount, signal } from "nsh";
 import type { DshStore } from "../../shared/app-store";
 import type { InstalledSkill, SkillSource } from "../../shared/contracts/rpc";
+import { dynamicApp } from "../../inject/dynamic";
 import { createManagement } from "../../shared/management";
 import { Plugins } from "../pages/extensions";
 import { compactWindow } from "../utils/geometry";
@@ -108,11 +109,15 @@ mount(() => {
   const settings = () => ({ lang: "en" });
   const management = createManagement({
     snapshot: { settings: settings() },
-    requestAsync: async () => [],
+    requestAsync: async (method: string) =>
+      method === "plugins/bundles"
+        ? [{ name: "example", installed: true, enabled: true, rows: [] }]
+        : [],
     callAsync: async () => [],
   } as unknown as Parameters<typeof createManagement>[0]);
   const store = {
     management,
+    engineReady: () => true,
     settings,
     runtime: () => ({ connected: true, dshPid: 123 }),
     deviceScope: () => (remote() ? '["remote","peer","default"]' : '["local","","default"]'),
@@ -282,6 +287,20 @@ mount(() => {
       }
     },
   } as unknown as DshStore;
+  dynamicApp.add(
+    {
+      meta: {
+        id: "example",
+        packageName: "example",
+        title: { zh: "示例扩展", en: "Example tab" },
+        description: { zh: "", en: "" },
+        icon: "link",
+      },
+      mountPoints: ["app.library"],
+      library: { page: "example", tab: {}, section: () => null },
+    },
+    store,
+  );
   return (
     <Plugins store={store} compact={compactWindow()} navigate={() => {}} startChat={() => {}} />
   );

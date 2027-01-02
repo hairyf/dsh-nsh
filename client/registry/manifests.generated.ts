@@ -9,6 +9,7 @@ import { metadata as supermesh } from "../../plugins/builtin/supermesh/meta";
 import { metadata as kernel } from "../../plugins/builtin/kernel/meta";
 import { metadata as connectors } from "../../plugins/builtin/connectors/meta";
 import { metadata as execHost } from "../../plugins/builtin/exec-host/meta";
+import { metadata as timeline } from "../../plugins/builtin/timeline/meta";
 export const manifests = [
   rewind,
   cuaAnimations,
@@ -21,4 +22,5 @@ export const manifests = [
   kernel,
   connectors,
   execHost,
+  timeline,
 ] as const;

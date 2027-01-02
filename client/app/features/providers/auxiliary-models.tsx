@@ -1,3 +1,5 @@
+import { auxiliaryModelOwners } from "../../../registry/catalog";
+import { isAdapterActive } from "../../../inject/activation";
 import { computed, effect, linkedSignal, signal, View } from "nsh";
 import { Button, Card } from "../../../components/gallery-ui/index";
 import {
@@ -31,10 +33,16 @@ export function AuxiliaryModels(props: Pick<PageProps, "store">) {
     return "";
   });
   const busy = linkedSignal(() => !!request().active);
+  const ownerOf = (ns: string) => auxiliaryModelOwners.find((meta) => meta.auxiliaryModels?.[ns]);
   const rows = computed(() => {
     const current = data();
     return current
-      ? auxiliaryRows(current.catalog, current.settings, store.settings().lang === "zh-CN")
+      ? auxiliaryRows(current.catalog, current.settings, store.settings().lang === "zh-CN").filter(
+          (row) => {
+            const meta = ownerOf(row.setting.ns);
+            return !meta || isAdapterActive(store, meta);
+          },
+        )
       : [];
   });
   effect(() => {
@@ -92,16 +100,13 @@ export function AuxiliaryModels(props: Pick<PageProps, "store">) {
       ?.catalog.failures.map((item) => item.name)
       .join(", ");
   function description(setting: ModelSetting) {
+    const text = ownerOf(setting.ns)?.auxiliaryModels?.[setting.ns];
+    if (text) return t(text.zh, text.en);
     switch (setting.ns) {
       case "auxiliary-model":
         return t(
           "供选择默认辅助模型的任务使用。",
           "Used by tasks that follow the default auxiliary model.",
-        );
-      case "auxiliary-model-timeline-report":
-        return t(
-          "根据会话活动生成时间线报告。",
-          "Summarizes session activity in timeline reports.",
         );
       case "auxiliary-model-session-title":
         return t("根据首条消息生成新会话标题。", "Generates a chat title from the first message.");
@@ -180,8 +185,8 @@ export function AuxiliaryModels(props: Pick<PageProps, "store">) {
                   <If when={row().notice === "history"}>
                     <Note
                       text={t(
-                        "时间线可能将对话历史发给其他提供方。",
-                        "Timeline may send conversation history to another provider.",
+                        "此任务可能将对话历史发给其他提供方。",
+                        "This task may send conversation history to another provider.",
                       )}
                     />
                   </If>

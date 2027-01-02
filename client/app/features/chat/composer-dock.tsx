@@ -1,9 +1,16 @@
 import { viewport as windowSize } from "../../../components/native/zoom";
 import { computed, linkedSignal, platform, Scroll, signal, Text, View } from "nsh";
-import { Button, Popover, Progress } from "nsh/base";
-import { colors, Icon, menuItemLabel, menuItemLook, Press, progressLook } from "../../../components/gallery-ui/index";
+import { Button, Popover } from "nsh/base";
+import {
+  colors,
+  Icon,
+  menuItemLabel,
+  menuItemLook,
+  Press,
+} from "../../../components/gallery-ui/index";
 import { popoverLook } from "../../../components/gallery-ui/look/overlay";
 import type { DshStore } from "../../../shared/app-store";
+import type { ComposerStatus } from "../../../inject/app-types";
 import { getActiveAppPlugins } from "../../../inject/app";
 import { Slot } from "../../../inject/slots";
 import { modelMenuControls, type ModelMenuPane } from "../../ui/model-menu";
@@ -18,68 +25,201 @@ import {
 } from "../../ui/conversation-trigger";
 export { dockSurface } from "../../ui/conversation-trigger";
 
-function TodoStrip(props: { store: DshStore }) {
+type StatusItem = ComposerStatus & { id: string };
+
+function StatusRow(props: {
+  store: DshStore;
+  openPanel: (id: string) => void;
+  plugins: () => boolean;
+}) {
   const { store } = props;
-  const expanded = signal<string | null>(null);
-  const open = () => !!store.activeSessionId() && expanded() === store.activeSessionId();
-  const todos = () => store.conversation().todos;
+  const chat = store.conversation ?? store.transcript;
+  const zh = () => store.settings().lang === "zh-CN";
+  const width = signal(0);
+  const open = linkedSignal((): "todos" | "more" | null => {
+    store.activeSessionId();
+    store.deviceScope();
+    return null;
+  });
+  const todos = () => chat().todos;
   const done = (status: string) => status === "completed" || status === "done";
   const current = (status: string) => status === "in_progress" || status === "active";
-  const count = computed(() => todos().filter((t) => done(t.status)).length);
-  const progress = () => (todos().length ? (100 * count()) / todos().length : 0);
-  const label = computed(() => {
-    const zh = store.settings().lang === "zh-CN";
+  const todoLabel = () => {
     const item = todos().find((t) => current(t.status)) ?? todos().find((t) => !done(t.status));
-    if (!item) return zh ? "全部完成" : "All done";
-    const active = current(item.status) && store.conversation().running;
-    return (active ? (zh ? "正在：" : "Now: ") : zh ? "下一步：" : "Next: ") + item.title;
+    if (!item) return zh() ? "全部完成" : "All done";
+    const running = current(item.status) && chat().running;
+    return (running ? (zh() ? "正在：" : "Now: ") : zh() ? "下一步：" : "Next: ") + item.title;
+  };
+  const items = computed(() => {
+    const list: StatusItem[] = [];
+    const goal = chat().goal;
+    if (goal.active && goal.objective)
+      list.push({
+        id: "goal",
+        icon: goal.paused ? "pause" : "flag",
+        label: goal.objective,
+        onPress: () => props.openPanel("progress"),
+      });
+    if (props.plugins()) {
+      for (const plugin of getActiveAppPlugins(store, "app.composer.status")) {
+        const status = plugin.composerStatus?.(store, props.openPanel);
+        if (status) list.push({ ...status, id: "plugin-" + plugin.meta.id });
+      }
+    }
+    return list;
   });
+  const hasTodos = () => todos().length > 0;
+  // Reserve room for counts and the overflow trigger before allocating flexible labels.
+  const visibleCount = () => {
+    const room = width() - (hasTodos() ? 72 : 0);
+    if (items().length * 94 <= room) return items().length;
+    return Math.max(1, Math.floor((room - 56) / 94));
+  };
+  const more = () => items().slice(visibleCount());
+  const compact = () =>
+    width() < 140 * (Math.min(visibleCount(), items().length) + Number(hasTodos()));
+  const pill = () => ({
+    ...dockSurface(16),
+    ...row,
+    height: 32,
+    gap: 6,
+    minWidth: 0,
+    maxWidth: 256,
+    flexShrink: 1,
+  });
+  const label = () => ({ fontSize: 13, color: colors.text, numberOfLines: 1, flexShrink: 1 });
+  const value = () => ({ fontSize: 12, color: colors.muted, numberOfLines: 1 });
+  const popup = () =>
+    popoverLook({ compact: true, width: Math.min(280, width() || 280, windowSize().width - 24) });
   return (
-    <View style={dockSurface(12)}>
-      <Press onPress={() => expanded.set(open() ? null : store.activeSessionId())} style={row}>
-        <Icon name="checkbox" size={18} tint={colors.muted} />
-        <Text
-          style={{ color: colors.text, fontSize: 13, fontWeight: "600" }}
-        >{`${count()}/${todos().length}`}</Text>
-        <Text style={{ flex: 1, numberOfLines: 1, color: colors.muted, fontSize: 13 }}>
-          {label()}
-        </Text>
-        <View style={{ width: 54 }}>
-          <Progress value={progress()} {...progressLook(progress, { height: 4 })} />
-        </View>
-        <Icon name={open() ? "chevron-down" : "chevron-up"} size={16} tint={colors.muted} />
-      </Press>
-      <If when={open()}>
-        <Scroll
-          style={{ maxHeight: Math.min(196, windowSize().height * 0.3) }}
-          contentStyle={{ paddingHorizontal: 12, paddingBottom: 12, gap: 8 }}
-        >
-          <Each of={todos()} key={(t) => t.id}>
-            {(item) => (
-              <View style={{ flexDirection: "row", gap: 10 }}>
+    <If when={items().length || hasTodos()}>
+      <View
+        testID="composer-status-row"
+        onLayout={({ bounds }) => width.set(bounds.size.width)}
+        style={{ flexDirection: "row", alignItems: "center", justifyContent: "flex-start", gap: 6 }}
+      >
+        <Each of={items().slice(0, visibleCount())} key={(item) => item.id}>
+          {(item) => (
+            <Button
+              testID={"composer-status-" + item().id}
+              style={pill()}
+              hoverStyle={{ backgroundColor: colors.raised }}
+              accessibilityLabel={[item().label, item().value].filter(Boolean).join(" ")}
+              onPress={() => item().onPress()}
+            >
+              <Icon name={item().icon} size={16} tint={colors.muted} />
+              <If when={!compact() || !item().value}>
+                <Text style={label()}>{item().label}</Text>
+              </If>
+              <If when={item().value}>
+                <Text style={value()}>{item().value}</Text>
+              </If>
+            </Button>
+          )}
+        </Each>
+        <If when={hasTodos()}>
+          <Popover
+            open={open() === "todos"}
+            onOpenChange={(e) => open.set(e.open ? "todos" : null)}
+            placement="top"
+            align={items().length ? "end" : "start"}
+            offset={6}
+            margin={12}
+            popupStyle={popup()}
+            trigger={
+              <View
+                testID="composer-status-todos"
+                accessibilityLabel={todoLabel()}
+                style={pill()}
+                hoverStyle={{ backgroundColor: colors.raised }}
+              >
                 <Icon
-                  name={done(item().status) ? "check" : current(item().status) ? "radio" : "clock"}
+                  name={todos().every((t) => done(t.status)) ? "check" : "checkbox"}
                   size={16}
                   tint={colors.muted}
                 />
-                <Text
-                  style={{
-                    flex: 1,
-                    fontSize: 13,
-                    lineHeight: 18,
-                    fontWeight: current(item().status) ? "600" : "400",
-                    color: done(item().status) ? colors.faint : colors.text,
-                    textDecorationLine: done(item().status) ? "line-through" : "none",
-                  }}
-                >
-                  {item().title}
+                <If when={!compact()}>
+                  <Text style={label()}>{todoLabel()}</Text>
+                </If>
+                <Text style={value()}>
+                  {todos().filter((t) => done(t.status)).length + "/" + todos().length}
                 </Text>
               </View>
-            )}
-          </Each>
-        </Scroll>
-      </If>
-    </View>
+            }
+          >
+            <Scroll
+              style={{ maxHeight: Math.min(196, windowSize().height * 0.3) }}
+              contentStyle={{ gap: 8 }}
+            >
+              <Each of={todos()} key={(t) => t.id}>
+                {(item) => (
+                  <View style={{ flexDirection: "row", gap: 10 }}>
+                    <Icon
+                      name={
+                        done(item().status) ? "check" : current(item().status) ? "radio" : "clock"
+                      }
+                      size={16}
+                      tint={colors.muted}
+                    />
+                    <Text
+                      style={{
+                        flex: 1,
+                        fontSize: 13,
+                        lineHeight: 18,
+                        fontWeight: current(item().status) ? "600" : "400",
+                        color: done(item().status) ? colors.muted : colors.text,
+                        textDecorationLine: done(item().status) ? "line-through" : "none",
+                      }}
+                    >
+                      {item().title}
+                    </Text>
+                  </View>
+                )}
+              </Each>
+            </Scroll>
+          </Popover>
+        </If>
+        <If when={more().length}>
+          <Popover
+            open={open() === "more"}
+            onOpenChange={(e) => open.set(e.open ? "more" : null)}
+            placement="top"
+            align="end"
+            offset={6}
+            margin={12}
+            popupStyle={popup()}
+            trigger={
+              <View
+                testID="composer-status-more"
+                accessibilityLabel={zh() ? "更多状态" : "More status items"}
+                style={pill()}
+                hoverStyle={{ backgroundColor: colors.raised }}
+              >
+                <Text style={value()}>{"+" + more().length}</Text>
+              </View>
+            }
+          >
+            <Scroll style={{ maxHeight: windowSize().height * 0.5 }}>
+              <Each of={more()} key={(item) => item.id}>
+                {(item) => (
+                  <Button
+                    {...menuItemLook()}
+                    onPress={() => {
+                      open.set(null);
+                      item().onPress();
+                    }}
+                  >
+                    <Icon name={item().icon} size={16} tint={colors.muted} />
+                    <Text style={menuItemLabel()}>{item().label}</Text>
+                    <Text style={value()}>{item().value}</Text>
+                  </Button>
+                )}
+              </Each>
+            </Scroll>
+          </Popover>
+        </If>
+      </View>
+    </If>
   );
 }
 
@@ -145,6 +285,7 @@ export function ModelSettings(p: { store: DshStore; available?: number }) {
         open={open()}
         onOpenChange={(event) => event.open ? open.set(true) : dismiss()}
         placement="top"
+        offset={6}
         align="end"
         popupStyle={{ ...popoverLook({ width: Math.min(240, windowSize().width - 24) }), padding: 6, gap: 2 }}
         trigger={
@@ -281,9 +422,6 @@ export function ComposerDock(props: {
   const docks = computed(() =>
     enabled() ? getActiveAppPlugins(store, "app.composer.dock").filter((p) => p.composerDock) : [],
   );
-  const timeline = () => chat().timeline;
-  const working = () =>
-    timeline().tasks.find((t) => t.status === "active" || t.status === "in_progress")?.title;
   return (
     <View style={{ gap: 6 }}>
       <If when={props.separateControls}>
@@ -389,8 +527,14 @@ export function ComposerDock(props: {
       </View>
       </If>
       <If when={enabled()}>
-        <Slot name="conversation.input.dock" store={store} />
-        <If when={!props.separateControls}><Slot name="conversation.composer.dock" store={store} /></If>
+        <Slot
+          name="conversation.input.dock"
+          store={store}
+          owner={{ openPanel: props.onOpenPage }}
+        />
+        <If when={!props.separateControls}>
+          <Slot name="conversation.composer.dock" store={store} />
+        </If>
         <Slot name="conversation.input.overlay" store={store} />
       </If>
       <Each of={docks()} key={(p) => p.meta.id}>
@@ -399,35 +543,11 @@ export function ComposerDock(props: {
           return <Dock store={store} />;
         }}
       </Each>
-        <If when={!props.embedded && chat().goal.active && !!chat().goal.objective}>
-          <Press style={{ ...dockSurface(12), ...row }} onPress={() => props.onOpenPage("todo")}>
-            <Icon name={chat().goal.paused ? "pause" : "flag"} size={18} tint={colors.muted} />
-            <Text style={{ flex: 1, fontSize: 13, numberOfLines: 1, color: colors.text }}>
-              {chat().goal.objective}
-            </Text>
-            <Icon name="chevron" size={16} tint={colors.muted} />
-          </Press>
-        </If>
       <If when={enabled() && chat().planMode}>
         <Slot name="conversation.plan-review.actions" store={store} owner={{ goal: chat().goal }} />
       </If>
-      <If when={!props.embedded && timeline().tasks.length > 0}>
-        <Press style={{ ...dockSurface(12), ...row }} onPress={() => props.onOpenPage("timeline")}>
-          <Icon name={timeline().paused ? "pause" : "tree"} size={18} tint={colors.muted} />
-          <Text style={{ fontSize: 13, color: colors.text, fontWeight: "600" }}>
-            {zh() ? "时间线" : "Timeline"}
-          </Text>
-          <Text style={{ flex: 1, fontSize: 13, numberOfLines: 1, color: colors.muted }}>
-            {working() || timeline().planTitle}
-          </Text>
-          <Text
-            style={{ fontSize: 12, color: colors.muted }}
-          >{`${Math.floor(timeline().progressPercent)}%`}</Text>
-          <Icon name="chevron" size={16} tint={colors.muted} />
-        </Press>
-      </If>
-      <If when={!props.embedded && chat().todos.length > 0}>
-        <TodoStrip store={store} />
+      <If when={!props.embedded}>
+        <StatusRow store={store} openPanel={props.onOpenPage} plugins={enabled} />
       </If>
     </View>
   );

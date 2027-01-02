@@ -560,10 +560,9 @@ function ChoiceOverlay(props: OverlayProps) {
               ].join(" / "),
               detail: t(spec.labelEn, spec.labelZh),
             }));
-      case "mcp":
       case "plugin":
       case "provider": {
-        const target = kind() === "mcp" ? "mcp" : kind() === "plugin" ? "plugins" : "providers";
+        const target = kind() === "plugin" ? "plugins" : "providers";
         return [{ label: t("Open manager", "打开管理页"), detail: target, run: () => { props.onClose(); props.onScene(target); } }];
       }
       default: return [];

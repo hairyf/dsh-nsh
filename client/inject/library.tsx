@@ -2,6 +2,13 @@ import { computed } from "nsh";
 import { getActiveAppPlugins } from "./app";
 import type { LibraryItemProps, LibrarySectionProps } from "./app-types";
 
+export function libraryTabs(store: LibrarySectionProps["store"]) {
+  if (!store.engineReady()) return [];
+  return getActiveAppPlugins(store, "app.library").flatMap(({ meta, library }) =>
+    library?.tab ? [{ page: library.page, meta, command: library.tab.command }] : [],
+  );
+}
+
 function libraryProviders(p: Pick<LibrarySectionProps, "store"> & { page: string }) {
   return computed(() => {
     if (!p.store.engineReady()) return [];

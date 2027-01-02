@@ -3,6 +3,9 @@ use anyhow::ensure;
 use tokio::sync::watch;
 use tokio::time::{Duration, timeout};
 
+#[path = "mcp.rs"]
+mod mcp;
+
 const WATCH: &str = "connectorAccounts/watch";
 const REQUEST_LIMIT: Duration = Duration::from_secs(15);
 const IDLE_LIMIT: Duration = Duration::from_secs(45);
@@ -46,7 +49,7 @@ impl Watch {
     }
 
     fn belongs_to(&self, conn: &DshConnection) -> bool {
-        self.owner.base_url == conn.base_url && self.owner.cookie == conn.cookie
+        self.owner.same_host(conn)
     }
 }
 
@@ -117,6 +120,7 @@ impl DshNshService {
         };
         let conn = self.host_connection().await?;
         let result = timeout(REQUEST_LIMIT, conn.rpc_call(action, args)).await??;
+        let _lease = self.current_connection(&conn).await?;
         if action == "connectorAccounts/start" {
             ensure!(result.is_string(), "{action}: missing operation id");
             return Ok(result);

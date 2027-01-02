@@ -29,6 +29,8 @@ mod speech;
 mod supermesh;
 #[path = "../../../plugins/builtin/team/server/service.rs"]
 mod team;
+#[path = "../../../plugins/builtin/timeline/server/service.rs"]
+mod timeline;
 
 pub(super) use supermesh::configure_install;
 
@@ -76,6 +78,8 @@ impl DshNshService {
                 response
             }
             "team/update" | "team/default" => self.team_action(action, &params).await,
+            "timeline/edit" => self.edit_timeline(params).await,
+            a if a.starts_with("mcp/") => self.mcp_action(a, &params).await,
             a if a.starts_with("connectorAccounts/") => self.connector_accounts(a, &params).await,
             "sessions/rewindAvailable" => self.rewind_available().await,
             "sessions/retractSteering" => self.retract_steering(params).await,

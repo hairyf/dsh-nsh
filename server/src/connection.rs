@@ -287,7 +287,7 @@ impl DshConnection {
         Ok(json!({ "status": status, "body": body }))
     }
 
-    async fn send_http(
+    pub(crate) async fn send_http(
         &self,
         method: &str,
         path: &str,
@@ -412,39 +412,6 @@ impl DshConnection {
         self.rpc_call("$events/result", json!({
             "clientId": client_id, "eventId": event_id, "outcome": outcome
         })).await
-    }
-
-    pub async fn timeline_rpc(&self, endpoint: &str, payload: Value) -> Result<Value> {
-        let rpc_id = uuid::Uuid::new_v4().to_string();
-        let url = format!("{}/timeline/{}", self.base_url, endpoint.trim_start_matches('/'));
-        let body = json!({
-            "type": "client-request",
-            "rpcId": rpc_id,
-            "method": endpoint,
-            "payload": payload
-        });
-        let resp = self
-            .http
-            .post(&url)
-            .header(reqwest::header::COOKIE, &self.cookie)
-            .json(&body)
-            .send()
-            .await?;
-        let status = resp.status();
-        if status != reqwest::StatusCode::OK {
-            bail!("DSH /timeline/{endpoint} HTTP {status}");
-        }
-        let reply: Value = resp.json().await?;
-        if reply["type"] != "server-response" || reply["rpcId"] != rpc_id {
-            bail!("DSH /timeline/{endpoint}: invalid response envelope or mismatched rpcId");
-        }
-        let result = &reply["result"];
-        match result["ok"].as_bool() {
-            Some(true) => result.get("value").cloned().ok_or_else(|| anyhow!("DSH /timeline/{endpoint} missing value")),
-            Some(false) => bail!("DSH /timeline/{endpoint} {}: {}", result["error"]["code"].as_str().unwrap_or("error"),
-                result["error"]["message"].as_str().unwrap_or("request rejected")),
-            None => bail!("DSH /timeline/{endpoint} malformed result"),
-        }
     }
 
     pub async fn upload_file_binary(
