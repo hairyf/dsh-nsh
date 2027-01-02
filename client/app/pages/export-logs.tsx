@@ -141,10 +141,7 @@ export function ExportLogs(
     <SettingsRow
       inline
       label={t("本机日志", "Device logs")}
-      detail={t(
-        "包含运行事件、版本和插件列表，已排除对话和凭据。",
-        "Includes events, versions and plugins. Excludes chats and credentials.",
-      )}
+      detail={t("运行事件、版本和插件列表", "Events, versions and plugins")}
     >
       <View
         ref={(node) => {
@@ -154,7 +151,8 @@ export function ExportLogs(
         <Button
           testID="export-logs"
           icon="download"
-          label={t("导出日志", "Export logs")}
+          label={t("导出", "Export")}
+          accessibilityLabel={t("导出日志", "Export logs")}
           variant="secondary"
           busy={busy()}
           onPress={() => void run()}

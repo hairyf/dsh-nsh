@@ -186,7 +186,14 @@ function SectionHead(props: { title: string; subtitle?: JSX.Element; right?: JSX
     );
   }
   return (
-    <View style={{ flexDirection: "row", alignItems: "flex-end", gap: 8, paddingHorizontal: pointer ? 2 : 4 }}>
+    <View
+      style={{
+        flexDirection: "row",
+        alignItems: props.subtitle ? "flex-end" : "center",
+        gap: 8,
+        paddingHorizontal: pointer ? 2 : 4,
+      }}
+    >
       <View style={{ flex: 1, gap: terminal ? 0 : 2 }}>
         <Text
           style={
