@@ -51,9 +51,10 @@ for (const platform of ["windows", "android"] as const) {
     await app.press("id:app-nav-settings");
     expect(app.shows("id:settings-entry-mcp")).toBe(false);
     await app.type("id:settings-search", "Preferences");
-    for (const id of ["display", "appearance", "shortcuts"]) {
+    for (const id of ["display", "appearance"]) {
       expect(app.shows("id:settings-entry-" + id)).toBe(true);
     }
+    expect(app.shows("id:settings-entry-shortcuts")).toBe(platform === "windows");
     expect(app.shows("id:settings-entry-about")).toBe(false);
     await app.press("id:settings-entry-display");
     const language = platform === "windows" ? "id:settings-choice-language" : "id:settings-segment-language";
@@ -68,11 +69,15 @@ for (const platform of ["windows", "android"] as const) {
     const work = app.layout("id:work-preferences >> text:Work details")!;
     expect(app.layout("id:work-pref-transcriptView")!.y).toBeGreaterThan(work.y + work.height);
     await app.press("id:compact-page-back");
-    await app.press("id:settings-entry-shortcuts");
-    await app.waitFor("id:shortcut-change-search");
-    const shortcut = app.layout("text:Unified search")!;
-    expect(app.layout("id:shortcut-change-search")!.y).toBeGreaterThan(shortcut.y + shortcut.height);
-    await app.press("id:compact-page-back");
+    if (platform === "windows") {
+      await app.press("id:settings-entry-shortcuts");
+      await app.waitFor("id:shortcut-change-search");
+      const shortcut = app.layout("text:Unified search")!;
+      expect(app.layout("id:shortcut-change-search")!.y).toBeGreaterThan(
+        shortcut.y + shortcut.height,
+      );
+      await app.press("id:compact-page-back");
+    }
     await app.waitFor("id:settings-entry-display");
     await app.type("id:settings-search", "Execution");
     await app.waitFor("id:settings-entry-personal >> text:Execution");
