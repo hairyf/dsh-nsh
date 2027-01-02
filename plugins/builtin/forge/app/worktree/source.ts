@@ -103,15 +103,12 @@ function archiveNotices(store: DshStore) {
         args: { sessionId, revision },
       })
       .catch(() => null);
-  async function check(sessionId: string, multiple: boolean) {
+  async function check(sessionId: string) {
     const archived = () =>
       !disposed && store.sessions().some((row) => row.id === sessionId && row.archived);
     let state = await read(sessionId, null);
     if (!archived()) return;
-    if (state?.status === "scheduled") {
-      if (!multiple) store.showNotice("DSH", t("toast.archiveCleanupScheduled"), "success");
-      state = await read(sessionId, state.revision);
-    }
+    if (state?.status === "scheduled") state = await read(sessionId, state.revision);
     if (archived() && state?.status === "failed")
       store.showNotice("DSH", t("toast.archiveCleanupFailed"), "warning");
   }
@@ -119,7 +116,7 @@ function archiveNotices(store: DshStore) {
     const rows = store.sessions().filter((row) => row.backend === "dsh");
     const newlyArchived = rows.filter((row) => row.archived && previous.has(row.id));
     previous = new Set(rows.filter((row) => !row.archived).map((row) => row.id));
-    for (const row of newlyArchived) void check(row.id, newlyArchived.length > 1);
+    for (const row of newlyArchived) void check(row.id);
   });
   cleanup(() => {
     disposed = true;
