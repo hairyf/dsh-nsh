@@ -320,18 +320,24 @@ export function WorkspaceCreatorModal(props: {
   const { creator } = props;
   const { t } = creator;
   const localSource = signal("folder");
-  const remoteSource = signal<string>(creator.initialSource() ?? (creator.remoteItems().length || !props.provider?.Creator ? "clone" : "ssh"));
+  const remoteSource = signal<string>(creator.initialSource() ?? "clone");
   const project = signal("");
   const local = () => creator.tab() === "local";
   const localExtensions = () => props.localSources ?? [];
   const extension = () => localExtensions().find(item => item.id === localSource());
   const ssh = () => !!props.provider?.Creator && remoteSource() === "ssh";
-  const source = () => local() ? extension()?.Creator : ssh() ? props.provider?.Creator : undefined;
-  const sourceKey = () => JSON.stringify([creator.store.deviceScope(), local() ? localSource() : "ssh"]);
-  const sourceName = () => local()
-    ? extension()?.label ?? t("文件夹", "Folder")
-    : ssh() ? "SSH" : t("克隆仓库", "Clone repo");
-  const busy = () => creator.submittingLocal() || (local() ? extension()?.busy() : props.provider?.busy());
+  const source = () =>
+    local() ? extension()?.Creator : ssh() ? props.provider?.Creator : undefined;
+  const sourceKey = () =>
+    JSON.stringify([creator.store.deviceScope(), local() ? localSource() : "ssh"]);
+  const sourceName = () =>
+    local()
+      ? (extension()?.label ?? t("文件夹", "Folder"))
+      : ssh()
+        ? "SSH"
+        : t("仓库", "Repository");
+  const busy = () =>
+    creator.submittingLocal() || (local() ? extension()?.busy() : props.provider?.busy());
   const cancel = () => {
     if (creator.picker.dialog()) creator.picker.cancel();
     else if (!busy()) creator.closeModal();
@@ -411,25 +417,67 @@ export function WorkspaceCreatorModal(props: {
               }}
             </Each>
           </Tabs>
-          <Menu align="end" margin={8} offset={4} {...menuPopup()} trigger={
-            <BaseButton testID="wc-source" disabled={!!busy() || creator.loadingSubfolders()} accessibilityLabel={sourceName()}
-              style={{ height: 40, paddingHorizontal: 8, borderRadius: 8, flexDirection: "row", alignItems: "center", gap: 5 }}
-              hoverStyle={{ backgroundColor: colors.raised }}>
-              <Text style={{ color: colors.text, fontSize: 13 }}>{sourceName()}</Text>
-              <Icon name="chevron-down" size={13} tint={colors.muted} />
-            </BaseButton>
-          }>
-            <If when={local()} else={
-              <>
-                <If when={!!props.provider?.Creator}>
-                  <Action testID="wc-open-ssh" label="SSH" checked={ssh()} onSelect={() => remoteSource.set("ssh")} />
-                </If>
-                <Action testID="wc-open-clone" label={t("克隆仓库", "Clone repo")} checked={!ssh()} onSelect={() => remoteSource.set("clone")} />
-              </>
-            }>
-              <Action testID="wc-open-folder" label={t("文件夹", "Folder")} checked={!extension()} onSelect={() => localSource.set("folder")} />
-              <Each of={localExtensions()} key={item => item.id}>
-                {item => <Action testID={"wc-open-" + item().id} label={item().label} checked={item().id === localSource()} onSelect={() => localSource.set(item().id)} />}
+          <Menu
+            align="end"
+            margin={8}
+            offset={4}
+            {...menuPopup()}
+            trigger={
+              <BaseButton
+                testID="wc-source"
+                disabled={!!busy() || creator.loadingSubfolders()}
+                accessibilityLabel={sourceName()}
+                style={{
+                  height: 40,
+                  paddingHorizontal: 8,
+                  borderRadius: 8,
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 5,
+                }}
+                hoverStyle={{ backgroundColor: colors.raised }}
+              >
+                <Text style={{ color: colors.text, fontSize: 13 }}>{sourceName()}</Text>
+                <Icon name="chevron-down" size={13} tint={colors.muted} />
+              </BaseButton>
+            }
+          >
+            <If
+              when={local()}
+              else={
+                <>
+                  <Action
+                    testID="wc-open-clone"
+                    label={t("仓库", "Repository")}
+                    checked={!ssh()}
+                    onSelect={() => remoteSource.set("clone")}
+                  />
+                  <If when={!!props.provider?.Creator}>
+                    <Action
+                      testID="wc-open-ssh"
+                      label="SSH"
+                      checked={ssh()}
+                      onSelect={() => remoteSource.set("ssh")}
+                    />
+                  </If>
+                </>
+              }
+            >
+              <Action
+                testID="wc-open-folder"
+                label={t("文件夹", "Folder")}
+                checked={!extension()}
+                onSelect={() => localSource.set("folder")}
+              />
+              <Each of={localExtensions()} key={(item) => item.id}>
+                {(item) => (
+                  <Action
+                    testID={"wc-open-" + item().id}
+                    label={item().label}
+                    checked={item().id === localSource()}
+                    onSelect={() => localSource.set(item().id)}
+                  />
+                )}
               </Each>
             </If>
           </Menu>
