@@ -38,3 +38,37 @@ test("archive undo is clickable above the open drawer", async () => {
   await app.press("id:archive-toast >> label:Undo");
   await app.waitFor(other);
 });
+
+test("archive toasts stack below the latest and keep each undo bound to its own chat", async () => {
+  const app = await open("./archive.fixture.tsx", {
+    platform: "windows",
+    width: 1200,
+    height: 800,
+    colorScheme: "dark",
+    reducedMotion: false,
+    clock: {},
+  });
+  const older = "id:archive-toast-action-1";
+  const newer = "id:archive-toast-action-0";
+  await app.waitFor("id:sidebar-session-1");
+  for (const id of [1, 0]) {
+    await app.hover("id:sidebar-session-" + id);
+    await app.press("id:session-archive-inline");
+    await app.waitFor("id:archive-toast-action-" + id);
+    await app.wait(500);
+  }
+  const stack = () => app.layout("id:archive-toast-stack")!.height;
+  const stackedHeight = stack();
+  expect(app.count("id:archive-toast")).toBe(2);
+  await app.press(older);
+  await app.waitFor("id:sidebar-session-1");
+  expect(app.shows("id:sidebar-session-0")).toBe(false);
+  await app.waitFor(older, { state: "gone" });
+  await app.wait(650);
+  expect(stackedHeight).toBeGreaterThan(2 * stack());
+  expect(stack()).toBe(app.layout("id:archive-toast")!.height);
+  expect(app.shows(newer)).toBe(true);
+  await app.press("id:archive-toast-close-0");
+  await app.waitFor(newer, { state: "gone" });
+  expect(app.shows("id:sidebar-session-0")).toBe(false);
+});
