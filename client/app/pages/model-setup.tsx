@@ -119,7 +119,19 @@ function Login(p: { store: DshStore; onOther: () => void; setup?: RuntimeSetup }
           />
         }
         actions={
-          <View style={{ alignItems: "center", gap: 8 }}>
+          <View
+            style={
+              platform.desktop
+                ? { alignItems: "center", gap: 8 }
+                : {
+                    width: "100%",
+                    flexDirection: "row",
+                    flexWrap: "wrap",
+                    alignItems: "center",
+                    gap: 12,
+                  }
+            }
+          >
             <SlideAction
               testID="onboarding-login"
               label={label()}
