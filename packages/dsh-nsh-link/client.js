@@ -56,7 +56,9 @@
         starting: '正在建立连接…',
         cancel: '取消',
         retry: '重试',
-        rateLimit: 'Cloudflare 临时隧道当前触发限流 (429)，请稍后重试或改用 iroh / 自定义隧道。',
+        rateLimit: 'Cloudflare 暂时限制新建隧道（429）。可改用 iroh 跨网连接。',
+        useIroh: '改用 iroh',
+        localRetry: function (seconds) { return '本机重试倒计时 ' + seconds + ' 秒'; },
         failedPrefix: '隧道启动失败：',
         customLabel: '公网隧道地址 (https://, wss:// 或 tcp://host:port)',
         customPlaceholder: 'https://pair.example.com 或 tcp://example.com:9443',
@@ -129,7 +131,9 @@
         starting: 'Starting connection…',
         cancel: 'Cancel',
         retry: 'Retry',
-        rateLimit: 'Cloudflare Quick Tunnel rate-limited (429). Retry later or switch to iroh / Custom.',
+        rateLimit: 'Cloudflare is limiting new tunnels (429). Use iroh to connect across networks.',
+        useIroh: 'Use iroh',
+        localRetry: function (seconds) { return 'Local retry in ' + seconds + 's'; },
         failedPrefix: 'Tunnel failed: ',
         customLabel: 'Public tunnel URL (https://, wss:// or tcp://host:port)',
         customPlaceholder: 'https://pair.example.com or tcp://example.com:9443',
@@ -744,6 +748,8 @@
             }, t.cancel)
           );
         } else {
+          var limited = tab === 'quick' && st === 'failed' && tun.error === 'rate-limit';
+          var retryIn = limited ? Math.max(0, Math.ceil(((tun.retryAt || 0) - Date.now()) / 1000)) : 0;
           var failedBanner = st === 'failed'
             ? h('div', { className: 'dnl-error' },
                 tun.error === 'rate-limit' ? t.rateLimit : (t.failedPrefix + (tun.error || 'unknown'))
@@ -773,11 +779,25 @@
               h('div', { style: { fontSize: 13, lineHeight: 1.5, color: 'var(--dsw-alias-label-secondary, inherit)' } },
                 tab === 'iroh' ? t.irohIdle : t.quickIdle
               ),
-              h(UiButton, {
+              limited ? h(UiButton, {
                 primary: true,
                 disabled: busy,
+                onClick: function () {
+                  setTab('iroh');
+                  setErr(null);
+                  var iroh = snap.tunnels && snap.tunnels.iroh;
+                  if (!iroh || iroh.status === 'off' || iroh.status === 'failed') {
+                    runAction({ action: 'tunnel', mode: 'iroh' });
+                  } else if (iroh.status === 'ready' && (!iroh.pairing || iroh.pairing.expires <= Date.now())) {
+                    runAction({ action: 'pair', renew: true });
+                  }
+                },
+              }, t.useIroh) : null,
+              h(UiButton, {
+                primary: !limited,
+                disabled: busy || retryIn > 0,
                 onClick: function () { runAction({ action: 'tunnel', mode: tab }); },
-              }, st === 'failed' ? t.retry : (tab === 'iroh' ? t.startIroh : t.startQuick))
+              }, retryIn ? t.localRetry(retryIn) : st === 'failed' ? t.retry : (tab === 'iroh' ? t.startIroh : t.startQuick))
             );
           }
         }

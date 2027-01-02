@@ -1,5 +1,36 @@
 import { expect, open, test } from "nsh/test";
 
+test("Review distinguishes an ordinary folder from a Git error locally and over SSH", async () => {
+  const fixture = "./ssh-review.fixture.tsx";
+  const options = { platform: "windows", width: 460, height: 530, reducedMotion: true } as const;
+  const app = await open(fixture, { ...options, host: { params: { nonRepo: true } } });
+  const empty = "text:当前工作区不在 Git 仓库中";
+  const checkEmpty = async () => {
+    await app.waitFor(empty);
+    for (const selector of [
+      "id:review-commit",
+      "label:未提交",
+      "label:查找",
+      "text:重试",
+      "text:无法读取改动",
+    ])
+      expect(app.shows(selector)).toBe(false);
+  };
+  await checkEmpty();
+  await app.press("id:toggle-review");
+  await app.press("id:toggle-review");
+  await app.waitFor("text:没有改动");
+  await app.press("id:remote");
+  await checkEmpty();
+  await app.press("id:local");
+  await app.waitFor("id:review-commit");
+  const error = await open(fixture, { ...options, host: { params: { failure: true } } });
+  await error.waitFor("text:重试");
+  expect(error.shows(empty)).toBe(false);
+  await error.press("text:重试");
+  await error.waitUntil(() => error.texts("id:log").join("") === "local:/local,local:/local");
+});
+
 test("Review routes by session, splits mixed patches and never falls back to local Git on disconnect", async () => {
   const app = await open("./ssh-review.fixture.tsx", {
     platform: "windows",

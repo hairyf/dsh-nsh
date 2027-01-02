@@ -264,45 +264,76 @@ function GroupActions(props: { sidebar: Sidebar; group: Group }) {
   const { t, text, newChat, move, pinGroup, removeGroup, groups, options, setOptions } =
     props.sidebar;
   if (props.group.id === recentKey) {
+    const archived = () => t("已归档工作区", "Archived workspaces");
     const entries = [
       { key: "hideOtherWorkspaces", label: () => t("隐藏其他工作区", "Hide other workspaces") },
       { key: "hideDefaultWorkspace", label: () => t("隐藏默认工作区", "Hide default workspace") },
     ] as const;
     return (
-      <Each of={entries} key={(entry) => entry.key}>
-        {(entry) => (
-          <MenuItem
-            accessibilityLabel={entry().label()}
-            checked={!!options()[entry().key]}
-            onSelect={() => setOptions({ [entry().key]: !options()[entry().key] })}
-            indicatorClass={menuIndicator}
-            indicator={<MenuMark size={menuItemSize.icon} tint={colors.text} />}
-            {...menuItemLook({ style: { flexDirection: "row-reverse", minHeight: 34 } })}
+      <>
+        <Each of={entries} key={(entry) => entry.key}>
+          {(entry) => (
+            <MenuItem
+              accessibilityLabel={entry().label()}
+              checked={!!options()[entry().key]}
+              onSelect={() => setOptions({ [entry().key]: !options()[entry().key] })}
+              indicatorClass={menuIndicator}
+              indicator={<MenuMark size={menuItemSize.icon} tint={colors.text} />}
+              {...menuItemLook({ style: { flexDirection: "row-reverse", minHeight: 34 } })}
+            >
+              <Text style={menuItemLabel()}>{entry().label()}</Text>
+            </MenuItem>
+          )}
+        </Each>
+        <If when={props.sidebar.archivedWorkspaces().length > 0}>
+          <Submenu
+            offset={4}
+            trigger={<SubmenuRow label={archived()} />}
+            back={<SubmenuBack label={archived()} />}
           >
-            <Text style={menuItemLabel()}>{entry().label()}</Text>
-          </MenuItem>
-        )}
-      </Each>
+            <Each of={props.sidebar.archivedWorkspaces()} key={(group) => group.id}>
+              {(group) => (
+                <Action
+                  label={t("恢复 " + group().name, "Restore " + group().name)}
+                  onSelect={() => props.sidebar.archiveWorkspace(group().id, false)}
+                />
+              )}
+            </Each>
+          </Submenu>
+        </If>
+      </>
     );
   }
-  const movable = (by: number) => groups()[groups().findIndex((g) => g.id === props.group.id) + by]?.pinned === props.group.pinned;
+  const movable = (by: number) =>
+    groups()[groups().findIndex((g) => g.id === props.group.id) + by]?.pinned ===
+    props.group.pinned;
   return (
     <>
       <If when={props.group.workspace}>
         <Action label={text("action.newChat")} onSelect={() => newChat(props.group.workspace)} />
         <If when={!isSshPath(props.group.workspace?.path)}>
           <Action
-            label={t("编辑工作区…", "Edit workspace…")}
+            label={t("编辑工作区", "Edit workspace")}
             onSelect={() => props.sidebar.editingProject.set(props.group.workspace!)}
           />
         </If>
+        <Action
+          label={t("归档工作区", "Archive workspace")}
+          onSelect={() => props.sidebar.archiveWorkspace(props.group.id, true)}
+        />
       </If>
       <If when={!!props.sidebar.ssh && isSshPath(props.group.workspace?.path)}>
         <If when={activeRemote(props.group.workspace?.path)?.transfer}>
-          <Action testID="workspace-upload" label={t("上传…", "Upload…")}
-            onSelect={() => activeRemote(props.group.workspace?.path)?.transfer?.("upload", "")} />
-          <Action testID="workspace-download" label={t("下载…", "Download…")}
-            onSelect={() => activeRemote(props.group.workspace?.path)?.transfer?.("download", "")} />
+          <Action
+            testID="workspace-upload"
+            label={t("上传…", "Upload…")}
+            onSelect={() => activeRemote(props.group.workspace?.path)?.transfer?.("upload", "")}
+          />
+          <Action
+            testID="workspace-download"
+            label={t("下载…", "Download…")}
+            onSelect={() => activeRemote(props.group.workspace?.path)?.transfer?.("download", "")}
+          />
         </If>
         <Action
           testID="workspace-connection"
