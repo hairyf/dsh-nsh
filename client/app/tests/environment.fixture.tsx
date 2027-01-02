@@ -1,4 +1,5 @@
 import { NoticeToast } from "../ui/notice-toast";
+import { Backend } from "dsh-native";
 import { host, mount, signal, Text, View } from "nsh";
 import type { DshStore } from "../../shared/app-store";
 import type { RpcParams, RpcResult } from "../../shared/domain-types";
@@ -9,6 +10,11 @@ mount(() => {
   const saved = signal("");
   const copied = signal("");
   const pending = signal(false);
+  const remote = signal(!!host.params.remote);
+  let attempts = 0;
+  let held = false;
+  let releaseExport: () => void;
+  const exporting = signal(false);
   let releaseDownload: () => void;
   let fail = host.params.failOnce;
   const report: RpcResult<"runtime/environment"> = {
@@ -69,7 +75,20 @@ mount(() => {
   }
   const summary = environmentSummary({ ...report, proxy: "http://secret@private" });
   const store = {
-    deviceScope: () => JSON.stringify([host.params.remote ? "remote" : "local", null, "nsh"]),
+    deviceScope: () => JSON.stringify([remote() ? "remote" : "local", null, "nsh"]),
+    backend: {
+      async exportLogs(context?: string) {
+        if (host.params.holdExport && !held) {
+          held = true;
+          exporting.set(true);
+          await new Promise<void>((resolve) => {
+            releaseExport = resolve;
+          });
+          exporting.set(false);
+        }
+        return new Backend().exportLogs(context);
+      },
+    },
     runtime: () => ({ connected: true, profile: "nsh", serverUrl: "http://127.0.0.1:4820" }),
     settings: () => ({ lang: "en" }),
     async requestAsync(action: string, args: Record<string, unknown>) {
@@ -126,10 +145,32 @@ mount(() => {
   return (
     <View style={{ flex: 1 }}>
       <NoticeToast />
+      <If when={exporting()}>
+        <Button
+          label="Switch device"
+          onPress={() => {
+            remote.set(!remote());
+            releaseExport();
+          }}
+        />
+      </If>
       <If when={pending()}>
         <Button label="Finish download" onPress={() => releaseDownload()} />
       </If>
       <EnvironmentPage
+        saveLogs={async (bytes) => {
+          if (bytes[0] !== 80 || bytes[1] !== 75) throw Error("Expected a ZIP archive");
+          if (host.params.cancelAndFail) {
+            attempts++;
+            if (attempts === 1) {
+              saved.set("cancelled");
+              return false;
+            }
+            if (attempts === 2) throw Error("private details");
+          }
+          saved.set("valid ZIP");
+          return true;
+        }}
         writeText={async (value) => {
           copied.set(value);
           return "ok";

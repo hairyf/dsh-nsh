@@ -135,6 +135,10 @@ impl DshNshService {
     }
 
     fn update_stage(&self, stage: &str, percent: u8) {
+        self.runtime.logs.record(crate::diagnostics::Event::Stage {
+            update: true,
+            stage: stage.into(),
+        });
         *self.update_progress.lock().unwrap() = json!({"stage":stage,"percent":percent});
     }
 

@@ -81,6 +81,15 @@ impl DshNshService {
             }
             other => other?,
         };
+        let transport = match direct.as_deref() {
+            Some(address) if address.starts_with("iroh://") => "iroh",
+            Some(address) if address.starts_with("https://") => "tunnel",
+            Some(_) => "lan",
+            None => "relay",
+        };
+        self.runtime
+            .logs
+            .transport(transport, &tunnel.session.host.platform);
         if let (None, Some(token), Some(url)) = (&direct, supplied, &computer.relay_url) {
             let secret = RelaySecret {
                 public_key: computer.public_key.clone(),

@@ -66,13 +66,31 @@ export function settingsGroups(s: DshStore, plugins: PluginSettingsGroups): Sett
         detail: t("按项目查找、恢复或删除已归档的聊天", "Find, restore or delete archived chats by project") },
     ] },
     ...plugins,
-    { id: "application", title: t("应用", "Application"), rows: [
-      { id: "environment", icon: "terminal", title: t("环境", "Environment"), keywords: "runtime status diagnostics doctor server 运行状态与诊断 服务器 proxy memory toolchain node npm pnpm dsh version 代理 内存 工具链 版本",
-        detail: t("运行状态、工具链与诊断", "Runtime, toolchain and diagnostics") },
-      { id: "about", icon: "info", title: t("关于", "About"),
-        keywords: "DSH NSH license credits changelog automatic updates check automatically check for updates preview releases beta 版本 自动检查更新 内部测试版 预览版 许可 致谢 日志",
-        detail: t("版本、更新设置、更新日志与开源许可", "Version, update settings, changelog and licenses") },
-    ] },
+    {
+      id: "application",
+      title: t("应用", "Application"),
+      rows: [
+        {
+          id: "environment",
+          icon: "terminal",
+          title: t("环境", "Environment"),
+          keywords:
+            "runtime status diagnostics doctor server 运行状态与诊断 服务器 proxy memory toolchain node npm pnpm dsh version 代理 内存 工具链 版本 export logs device logs 导出日志 本机日志",
+          detail: t("运行状态、工具链与日志导出", "Runtime, toolchain and log export"),
+        },
+        {
+          id: "about",
+          icon: "info",
+          title: t("关于", "About"),
+          keywords:
+            "DSH NSH license credits changelog automatic updates check automatically check for updates preview releases beta 版本 自动检查更新 内部测试版 预览版 许可 致谢 日志",
+          detail: t(
+            "版本、更新设置、更新日志与开源许可",
+            "Version, update settings, changelog and licenses",
+          ),
+        },
+      ],
+    },
   ];
 }
 

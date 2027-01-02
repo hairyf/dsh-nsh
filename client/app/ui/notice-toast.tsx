@@ -30,7 +30,7 @@ export function showAppNotice(
 }
 
 export function NoticeToast(p: {
-  store?: Pick<DshStore, "notice"> & Partial<Pick<DshStore, "settings">>;
+  store?: Pick<DshStore, "notice"> & Partial<Pick<DshStore, "settings" | "backend">>;
   formatDetail?: (detail: string, zh: boolean) => string | undefined;
   banner?: () => Banner | null;
   clearBanner?: () => void;
@@ -47,6 +47,8 @@ export function NoticeToast(p: {
   });
   effect(() => {
     const item = notice() ?? p.banner?.();
+    if (item && !("open" in item) && item.level === "error")
+      p.store?.backend?.clientEvent?.("ui/error");
     let cancelled = false;
     queueMicrotask(async () => {
       if (cancelled) return;

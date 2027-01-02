@@ -1,5 +1,42 @@
 import { expect, open, test } from "nsh/test";
 
+test("log export handles cancellation and retries with a local ZIP on a paired device", async () => {
+  const app = await open("./environment.fixture.tsx", {
+    platform: "windows",
+    width: 430,
+    height: 820,
+    reducedMotion: true,
+    host: { params: { remote: true, cancelAndFail: true } },
+  });
+  await app.press("id:export-logs");
+  await app.waitFor("text:cancelled");
+  expect(app.shows("text:Logs saved")).toBe(false);
+  expect(app.shows("text:Action failed")).toBe(false);
+  await app.press("id:export-logs");
+  await app.waitFor("text:Could not export logs. Try again.");
+  expect(app.shows("text:private details")).toBe(false);
+  await app.press("role:button[Close]");
+  await app.press("id:export-logs");
+  await app.waitFor("text:valid ZIP");
+  await app.waitFor("text:Logs saved");
+});
+
+test("switching devices discards an old mobile export before showing the share sheet", async () => {
+  const app = await open("./environment.fixture.tsx", {
+    platform: "android",
+    width: 360,
+    height: 820,
+    reducedMotion: true,
+    host: { params: { holdExport: true } },
+  });
+  await app.press("id:export-logs");
+  await app.press("text:Switch device");
+  await app.waitFor("text:Switch device", { state: "gone" });
+  expect(app.shows("text:valid ZIP")).toBe(false);
+  await app.press("id:export-logs");
+  await app.waitFor("text:Logs shared");
+});
+
 test("desktop keeps the DSH source independent of the toolchain mode", async () => {
   const app = await open("./environment.fixture.tsx", {
     platform: "windows",
