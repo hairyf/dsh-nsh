@@ -1,4 +1,4 @@
-import { computed, effect, signal, Text, View } from "nsh";
+import { computed, effect, linkedSignal, signal, Text, View } from "nsh";
 import { Switch } from "nsh/base";
 import {
   Button,
@@ -35,18 +35,24 @@ export function WorktreeSettings(props: { store: DshStore }) {
       ? JSON.stringify([store.deviceScope(), store.runtime().dshPid])
       : null,
   );
-  const current = signal<Retention | null>(null);
+  const current = linkedSignal((): Retention | null => {
+    owner();
+    return null;
+  });
   const writable = signal(false);
   const draft = signal(false);
-  const pending = signal(false);
-  const error = signal(false);
+  const pending = linkedSignal(() => !!owner());
+  const error = linkedSignal((): boolean => {
+    owner();
+    return false;
+  });
   const dirty = () => !!current() && draft() !== current()?.value.retainOnArchive;
   const look = switchLook(draft);
   let generation = 0;
 
-  async function load(recover = false) {
+  async function load(recover = false, initial = false) {
     const id = ++generation;
-    pending.set(true);
+    if (!initial) pending.set(true);
     try {
       const settings = await store.requestAsync<Description>("dsh/rpc", {
         method: "settings/describe",
@@ -66,10 +72,7 @@ export function WorktreeSettings(props: { store: DshStore }) {
   }
 
   effect(() => {
-    current.set(null);
-    error.set(false);
-    pending.set(false);
-    if (owner()) void load();
+    if (owner()) void load(false, true);
     return () => {
       generation++;
     };

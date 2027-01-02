@@ -1,4 +1,14 @@
-import { Canvas, cleanup, Clipboard, computed, effect, signal, Text, View } from "nsh";
+import {
+  Canvas,
+  cleanup,
+  Clipboard,
+  computed,
+  effect,
+  linkedSignal,
+  signal,
+  Text,
+  View,
+} from "nsh";
 import {
   Appear,
   Button,
@@ -146,7 +156,6 @@ function LinkField(p: { store: DshStore; link: () => string; live: () => boolean
 
 export function GatewayPairCard(p: GatewayPairProps) {
   const t = translator(p.store);
-  const now = signal(Date.now());
   const {
     gateway,
     arrived,
@@ -177,6 +186,13 @@ export function GatewayPairCard(p: GatewayPairProps) {
   const pairing = () => (local() ? gateway()?.pairing : tunnel()?.pairing);
   const link = () => pairing()?.link ?? "";
   const expires = computed(() => pairing()?.expires ?? 0);
+  const deadline = computed(() => tunnel()?.retryAt ?? expires());
+  const now = linkedSignal(() => {
+    deadline();
+    arrived();
+    setup();
+    return Date.now();
+  });
   const live = () => !arrived() && !!link() && expires() > now();
   const matrix = computed(() => pairing()?.qrRows);
   const validRows = computed(() => {
@@ -231,11 +247,9 @@ export function GatewayPairCard(p: GatewayPairProps) {
       void renew();
     }
   };
-  const deadline = computed(() => tunnel()?.retryAt ?? expires());
   effect(() => {
     const until = deadline();
     if (!until || (arrived() && !setup())) return;
-    now.set(Date.now());
     if (until <= Date.now()) return;
     const tick = setInterval(() => {
       const time = Date.now();

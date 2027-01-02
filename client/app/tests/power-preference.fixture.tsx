@@ -15,7 +15,7 @@ mount(() => {
     sessions: () => [{ state: background() ? "running" : "idle" }],
     backend: {
       keepAwake(enabled: boolean) {
-        calls.update(events => [...events, enabled ? "on" : "off"]);
+        queueMicrotask(() => calls.update((events) => [...events, enabled ? "on" : "off"]));
         return true;
       },
     },

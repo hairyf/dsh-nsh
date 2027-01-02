@@ -1,4 +1,4 @@
-import { computed, effect, Scroll, signal, Text, View, windowSize } from "nsh";
+import { computed, effect, linkedSignal, Scroll, signal, Text, View, windowSize } from "nsh";
 import { Button as NativeButton, Popover, Tabs, Tab } from "nsh/base";
 import { Tool } from "../../../../../client/app/features/sessions/controls";
 import { Stats } from "../../../../../client/app/features/review/parts";
@@ -79,10 +79,13 @@ export function ReviewDetail(props: Props) {
     if (top > lowest + 48 && content - windowSize().height >= top) { manual = false; fold.set(true); }
   }
   const hideStatus = signal(false);
-  const floating = signal(false);
   const loadedChanges = signal(false);
   const commit = signal<CommitRange | null>(null);
   const dock = computed(() => width() >= 800 && tab() === "summary");
+  const floating = linkedSignal((): boolean => {
+    dock();
+    return false;
+  });
   const failure = () => detail.frame()?.update?.failure;
   const failed = () => !!detail.error() || !!failure() || (!!detail.frame() && !valid());
   const unknownHost = () => detail.error().includes("forgePanel/unrecognized-url") || (!!detail.frame() && !valid());
@@ -102,7 +105,6 @@ export function ReviewDetail(props: Props) {
     chat.quote.update(previous => [previous, text].filter(Boolean).join("\n\n"));
     select("chat");
   };
-  effect(() => { if (dock()) floating.set(false); });
   const refresh = async () => {
     if (detail.error()) { detail.retry(); return; }
     if (await actions.run("reviewPoll")) description.retry();

@@ -1,4 +1,4 @@
-import { cleanup, computed, effect, signal, Text, View, type ViewRef } from "nsh";
+import { cleanup, computed, linkedSignal, signal, Text, View, type ViewRef } from "nsh";
 import { Button as BaseButton, Input, Tooltip } from "nsh/base";
 import { Button, buttonLabel, Card, Caption, dialogText, Icon, iconButtonGlyph, iconButtonLook, inputLook, insetSurface, RowDivider, RowLabel, Spinner, Status, tooltipLook, tooltipText, type Tone } from "../../../../../client/components/gallery-ui";
 import type { DshStore } from "../../../../../client/shared/app-store";
@@ -14,12 +14,12 @@ function HostButton(props: {
   disabled?: boolean;
   press: () => void;
 }) {
-  const open = signal(false);
+  const open = linkedSignal((): boolean => {
+    void props.kept;
+    return false;
+  });
   let timer: number | undefined;
   cleanup(() => clearTimeout(timer));
-  effect(() => {
-    if (!props.kept) open.set(false);
-  });
   const look = iconButtonLook({ disabled: () => props.disabled || !!props.kept });
   function press() {
     if (!props.kept) return props.press();

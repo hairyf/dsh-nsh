@@ -158,7 +158,7 @@ function WorkChoice(p: {
   options: [string, string][];
 }) {
   return (
-    <SettingsRow first={p.first} label={p.label} detail={p.hint}>
+    <SettingsRow first={p.first} label={p.label} detail={p.hint} inline="auto">
       <DisplayChoice
         id={"work-pref-" + p.field}
         label={p.label}

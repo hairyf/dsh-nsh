@@ -1,0 +1,16 @@
+diff --git a/src/connection/mod.rs b/src/connection/mod.rs
+--- a/src/connection/mod.rs
++++ b/src/connection/mod.rs
+@@ -665,6 +665,12 @@
+             .keys()
+             .any(|id| *id != path_id && !self.abandoned_paths.contains(id));
+
++        // A path idle timer may expire before the connection idle timer. Keep
++        // the last path available for recovery until the latter fires.
++        if is_last_path && matches!(reason, PathAbandonReason::TimedOut) {
++            return Ok(());
++        }
++
+         if is_last_path && !reason.is_remote() {
+             return Err(ClosePathError::LastOpenPath);
+         }

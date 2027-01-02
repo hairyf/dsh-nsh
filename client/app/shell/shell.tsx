@@ -241,7 +241,7 @@ export function Shell(props: { store: DshStore }) {
         page.set(workspaceOrigin()!);
         workspaceOrigin.set(null);
       }
-      selected.set(id);
+      selected.set(!platform.desktop && id === "shortcuts" ? null : id);
     });
   // Clear invalid routes outside the reactive render pass, including the
   // return target behind settings. Recheck identity before each reset.

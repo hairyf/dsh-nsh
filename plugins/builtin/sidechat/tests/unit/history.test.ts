@@ -4,22 +4,24 @@ const disposers: (() => void)[] = [];
 afterEach(() => {
   for (const dispose of disposers.splice(0)) dispose();
 });
+function signal<T>(value: T) {
+  return Object.assign(() => value, {
+    set(next: T) {
+      value = next;
+    },
+    update(fn: (old: T) => T) {
+      value = fn(value);
+    },
+  });
+}
 mock.module("nsh", () => ({
   effect: (fn: () => void) => fn(),
   untracked: (fn: () => void) => fn(),
   batch: (fn: () => void) => fn(),
   cleanup: (fn: () => void) => disposers.push(fn),
   computed: (read: () => unknown) => read,
-  signal<T>(value: T) {
-    return Object.assign(() => value, {
-      set(next: T) {
-        value = next;
-      },
-      update(fn: (old: T) => T) {
-        value = fn(value);
-      },
-    });
-  },
+  signal,
+  linkedSignal: <T>(initial: () => T) => signal(initial()),
 }));
 const { createSideChat } = await import("../../tui/side-chat");
 
