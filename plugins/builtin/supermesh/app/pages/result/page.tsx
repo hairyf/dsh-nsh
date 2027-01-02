@@ -11,7 +11,7 @@ import {
   postApiSupermeshTicketIdReject,
 } from '../../apis'
 import { Empty } from '../../components/empty'
-import { ArrowLeftIcon, SupermeshIcon } from '../../components/icons'
+import { ArrowLeftIcon, CloseIcon, SupermeshIcon } from "../../components/icons";
 import { Button, colors, Input, inputLook, Modal, Press, smColor, smTint } from '../../components/primitives'
 import { TicketHeader } from '../../components/ticket-header'
 import { keys } from '../../config/query-keys'
@@ -320,8 +320,8 @@ export function ResultPage() {
                 paddingVertical: 8,
               }}>
                 <Text style={{ fontSize: 12, color: smColor('green') }}>{banner()!.text}</Text>
-                <Press onPress={() => banner.set(null)}>
-                  <Text style={{ fontSize: 12, color: colors.muted }}>×</Text>
+                <Press accessibilityLabel={t("commonClose")} onPress={() => banner.set(null)}>
+                  <CloseIcon size={12} color={colors.muted} />
                 </Press>
               </View>
             </If>

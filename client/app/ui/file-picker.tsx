@@ -415,7 +415,8 @@ function Browser(props: { picker: Controller; request: PickerRequest }) {
                     testID={id(`remove-${i()}`)}
                     size="small"
                     variant="secondary"
-                    label={`× ${pathBasename(path())}`}
+                    icon="close"
+                    label={pathBasename(path())}
                     accessibilityLabel={path()}
                     disabled={busy()}
                     onPress={() => toggle(path())}

@@ -1,9 +1,8 @@
 // DeepSeek Harness ui-primitives artwork and ReadControl, copyright 2026 DeepSeek, MIT.
 import { Image, View, effect, signal, reduceMotion } from "nsh";
 import { colors, Spinner } from "../../../../client/components/gallery-ui";
+import { LucideIcon } from "../../../../client/components/gallery-ui/toast-icons";
 const icons = {
-  "check-outline":
-    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke-width="1"><path vector-effect="non-scaling-stroke" d="M2.25 8.5L5.49732 11.7473C5.90519 12.1552 6.57263 12.1344 6.95426 11.7018L13.75 4" stroke="currentColor"></path></svg>',
   "chevron-down-outline":
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="1 1 14 14" fill="none" stroke-width="1"><path vector-effect="non-scaling-stroke" d="M4 6L7.29289 9.29289C7.68342 9.68342 8.31658 9.68342 8.70711 9.29289L12 6" stroke="currentColor"></path></svg>',
   "chevron-up-outline":
@@ -83,29 +82,17 @@ export function ReadIcon(p: { active: boolean; loading: boolean; size?: number }
 // Harness StateDot appearance="step", size=16.
 export function StepDot(p: { state: string }) {
   const done = () => ["complete", "ready", "standby"].includes(p.state);
-  const color = () => (done() ? colors.up : p.state === "failed" ? colors.danger : undefined);
   return (
     <If
       when={["checking", "downloading", "loading", "waking", "cancelling", "running"].includes(
         p.state,
       )}
       else={
-        <View
-          style={{
-            width: 16,
-            height: 16,
-            borderRadius: 8,
-            borderWidth: 1.5,
-            borderColor: color() ?? colors.muted,
-            backgroundColor: color(),
-            alignItems: "center",
-            justifyContent: "center",
-          }}
-        >
-          <If when={done()}>
-            <SpeechIcon name="check-outline" size={14} tint={colors.surface} />
-          </If>
-        </View>
+        <LucideIcon
+          name={done() ? "circle-check" : p.state === "failed" ? "circle-x" : "circle"}
+          size={16}
+          tint={done() ? colors.up : p.state === "failed" ? colors.danger : colors.muted}
+        />
       }
     >
       <Spinner size={16} tint={colors.muted} />

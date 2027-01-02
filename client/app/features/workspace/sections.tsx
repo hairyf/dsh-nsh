@@ -1,3 +1,4 @@
+import { LucideIcon } from "../../../components/gallery-ui/toast-icons";
 import { Slot } from "../../../inject/slots";
 import { shortPath } from "../../../components/native/path-label";
 import { AgentStatus } from "./agent-status";
@@ -40,33 +41,11 @@ export function Todos(p: {
                 paddingLeft: item().parentId ? 20 : 4,
               }}
             >
-              <View
-                style={{
-                  width: 18,
-                  height: 18,
-                  borderRadius: 9,
-                  borderWidth: 1,
-                  borderColor: done(item()) || active(item()) ? colors.text : colors.faint,
-                  backgroundColor: done(item()) ? colors.text : "transparent",
-                  alignItems: "center",
-                  justifyContent: "center",
-                }}
-              >
-                <If when={done(item())}>
-                  <Icon name="check" size={13} tint={colors.background} />
-                </If>
-                <If when={active(item())}>
-                  <View
-                    style={{
-                      width: 10,
-                      height: 10,
-                      borderRadius: 5,
-                      borderWidth: 1,
-                      borderColor: colors.text,
-                    }}
-                  />
-                </If>
-              </View>
+              <LucideIcon
+                name={done(item()) ? "circle-check" : active(item()) ? "circle-dot" : "circle"}
+                size={18}
+                tint={done(item()) || active(item()) ? colors.text : colors.faint}
+              />
               <View style={{ flex: 1 }}>
                 <Text
                   style={{

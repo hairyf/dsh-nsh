@@ -1,3 +1,4 @@
+import { LucideIcon } from "../../../components/gallery-ui/toast-icons";
 import { ShellMenu } from "../../../components/terminal/shell-menu";
 import { shortPath } from "../../../components/native/path-label";
 import { browserCursor, BrowserHud } from '../browser/browser-hud';
@@ -487,8 +488,8 @@ export function BrowserTab(p: {
           }}
           hoverStyle={{ backgroundColor: "#cb4442" }}
         >
-          <View style={{ width: 10, height: 10, borderRadius: 1.5, backgroundColor: "#fff" }} />
-          <Text style={{ fontSize: 14, fontWeight: "600", color: "#fff" }}>
+          <LucideIcon name="square-filled" size={12} tint={colors.knob} />
+          <Text style={{ fontSize: 14, fontWeight: "600", color: colors.knob }}>
             {bridge.stopping() ? t("停止中…", "Stopping…") : t("停止", "Stop")}
           </Text>
         </BaseButton>

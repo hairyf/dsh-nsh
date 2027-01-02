@@ -3,7 +3,7 @@ import { DialogNotice } from "../../../../../client/app/ui/notice-toast";
 import { PaletteDialog } from "../../../../../client/app/ui/palette";
 import { useTranslation } from "../hooks/use-translation";
 import { viewport as windowSize } from "../../../../../client/components/native/zoom";
-import { Canvas, computed, Image, signal, Text, View, type JSX, type ViewStyle } from "nsh";
+import { computed, Image, signal, Text, View, type JSX, type ViewStyle } from "nsh";
 import { Dialog } from "../../../../../client/components/native/dialog";
 import { Button as BaseButton, Checkbox, Input, Menu } from "nsh/base";
 import { createQuery } from "nsh-query";
@@ -473,31 +473,4 @@ export function UnitNumberInput(props: {
   );
 }
 
-/** Crisp ECG/activity pulse icon (never use gallery-ui "diagnostics" warning triangle!) */
-export function PulseIcon(props: { size?: number; tint?: string }) {
-  const size = props.size ?? 16;
-  return (
-    <Canvas
-      style={{ width: size, height: size, flexShrink: 0, pointerEvents: "none" }}
-      draw={(c, { width, height }) => {
-        c.clearRect(0, 0, width, height);
-        c.save();
-        c.scale(width / 24, height / 24);
-        c.strokeStyle = props.tint ?? colors.text;
-        c.lineWidth = 2;
-        c.lineCap = "round";
-        c.lineJoin = "round";
-        c.beginPath();
-        c.moveTo(2, 12);
-        c.lineTo(6, 12);
-        c.lineTo(9, 5);
-        c.lineTo(14, 19);
-        c.lineTo(17, 12);
-        c.lineTo(22, 12);
-        c.stroke();
-        c.restore();
-      }}
-    />
-  );
-}
 export { keys };

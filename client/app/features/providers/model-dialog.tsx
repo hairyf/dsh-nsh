@@ -2,7 +2,7 @@ import { DialogNotice } from "../../ui/notice-toast";
 import { InfoIcon } from "./ability-icons";
 import { computed, Scroll, signal, Text, View } from "nsh";
 import { Dialog } from "../../../components/native/dialog";
-import { Checkbox, Input } from "nsh/base";
+import { Button as BaseButton, Checkbox, Input } from "nsh/base";
 import {
   backdrop,
   Button,
@@ -12,6 +12,9 @@ import {
   dialogCard,
   dialogText,
   dialogTitle,
+  Icon,
+  iconButtonGlyph,
+  iconButtonLook,
   Press,
   inputLook,
   Toggle,
@@ -195,13 +198,13 @@ function Reasoning(p: {
                     invalid: () => !validWire(current()),
                   })}
                 />
-                <Button
-                  size="small"
-                  variant="ghost"
-                  label="×"
+                <BaseButton
+                  {...iconButtonLook()}
                   accessibilityLabel={`${t("删除档位", "Delete level")} ${level()}`}
                   onPress={() => p.write(rows().filter((_, i) => i !== index))}
-                />
+                >
+                  <Icon name="close" {...iconButtonGlyph()} />
+                </BaseButton>
               </View>
             );
           }}
