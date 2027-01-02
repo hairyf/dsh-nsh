@@ -42,7 +42,7 @@ import type { DshStore } from "../../../shared/app-store";
 import { FileGlyph } from "../files/file-tree";
 import { ComposerDock, ComposerStats, DesktopControls, dockSurface } from "./composer-dock";
 import { chrome } from "../../config/layout";
-import { defaultContentWidth, general } from "../../config/general";
+import { general } from "../../config/general";
 import { composerActions, beforeSend } from "../../../inject/actions";
 import { composerSuggestions, Suggestions } from "./composer-suggestions";
 import { composerFiles, DraftFiles, type AttachmentDraft } from "./composer-files";
@@ -102,12 +102,7 @@ function ToolItem(props: {
 export function Composer(props: ComposerProps) {
   const { store, embedded } = props;
   const desktop = ChatLayout() === "desktop" && !embedded;
-  const columnWidth = signal(0);
-  const cardWidth = () => {
-    const selected = general().contentWidth;
-    if (!desktop || selected !== defaultContentWidth) return selected;
-    return Math.max(680, Math.min(880, columnWidth() * 0.64)) + 32;
-  };
+  const inset = () => (props.compact ? 12 : desktop ? 16 : 24);
   const textOnly = embedded?.textOnly;
   const draft = textOnly ? textOnly.value : store.draft;
   const sending = textOnly ? textOnly.sending : store.sending;
@@ -305,18 +300,17 @@ export function Composer(props: ComposerProps) {
     <View
       style={{
         flexShrink: shrink,
-        paddingHorizontal: desktop ? 16 : props.compact ? 12 : 24,
+        paddingHorizontal: inset(),
         paddingTop: 6,
         paddingBottom:
           (desktop ? (props.welcome ? 0 : 8) : props.compact ? 8 : 16) +
           (props.bottomInsetHandled || keyboardFrame().height ? 0 : insets().bottom),
       }}
-      onLayout={desktop ? ({ bounds }) => columnWidth.set(bounds.size.width) : undefined}
     >
       <View
         style={{
           width: "100%",
-          maxWidth: cardWidth(),
+          maxWidth: general().contentWidth - (desktop ? 2 * inset() : 0),
           alignSelf: "center",
           gap: desktop ? 4 : 6,
           flexShrink: shrink,
