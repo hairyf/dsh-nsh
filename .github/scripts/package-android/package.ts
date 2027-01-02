@@ -58,6 +58,7 @@ export function verifyContents(plan: Plan, badging: string, listing: string) {
     if (!match) continue;
     const [, length, name] = match;
     if (name.endsWith("/")) continue;
+    assert(!name.startsWith("assets/runtime/"), "Android runtime must be installed on demand");
     assert(!entries.has(name), "Duplicate APK entry");
     entries.set(name, Number(length));
     if (name.startsWith("lib/")) assert(abis.includes(name.split("/")[1]), "Unexpected APK ABI");
@@ -68,15 +69,11 @@ export function verifyContents(plan: Plan, badging: string, listing: string) {
     "assets/nsh/bundle.nshc",
     "assets/nsh/app.json",
     "assets/nsh/capabilities.json",
-    "assets/runtime/pnpm.tgz",
-    ...abis.flatMap((abi) => [
-      ...["nsh", "proot", "proot-loader", "talloc", "android-shmem"].map(
+    ...abis.flatMap((abi) =>
+      ["nsh", "proot", "proot-loader", "talloc", "android-shmem"].map(
         (name) => `lib/${abi}/lib${name}.so`,
       ),
-      ...["ubuntu.tar.gz", "node.tar.gz", "dsh.tgz", "dsh.sha256"].map(
-        (name) => `assets/runtime/${abi}/${name}`,
-      ),
-    ]),
+    ),
   ]) {
     assert(entries.get(file), `Missing or empty ${file}`);
   }
@@ -101,6 +98,7 @@ export function verifyApk(plan: Plan, fingerprint?: string) {
   const file = fingerprint === undefined ? plan.test : plan.signed;
   assert.deepEqual(readdirSync(dirname(file)), [basename(file)]);
   const stat = lstatSync(file);
+  assert(stat.size < 70_000_000, "Android APK exceeds the 70 MB size budget");
   assert(stat.isFile() && stat.size > 0, "Expected a nonempty APK");
   const output = (tool: string, ...args: string[]) =>
     execFileSync(tool, [...args, file], { encoding: "utf8", maxBuffer: 8 * 1024 * 1024 });

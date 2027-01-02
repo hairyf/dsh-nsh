@@ -113,7 +113,12 @@ type ReviewProps = {
 export function Review(p: ReviewProps) {
   const key = computed(() => {
     const cwd = workspacePath(p.model.store);
-    return JSON.stringify([p.model.store.activeSessionId(), cwd, activeRemote(cwd)?.id]);
+    return JSON.stringify([
+      p.model.store.deviceScope(),
+      p.model.store.activeSessionId(),
+      cwd,
+      activeRemote(cwd)?.id,
+    ]);
   });
   return (
     <Each of={[key()]} key={(id) => id}>
@@ -123,26 +128,15 @@ export function Review(p: ReviewProps) {
 }
 
 function ReviewPane(p: ReviewProps) {
-  const {store,t}=p.model;
-  const s=p.state ?? createReview(store,t);
-  const width=signal(0), navWidth=signal(244), customNav=signal<boolean|null>(null), selected=signal("");
-  const narrow=()=>width()<680;
-  const tree=()=>customNav() ?? !narrow();
-  let list:ListRef|undefined;
-  const go=(path:string)=>{
-    const index=s.files().findIndex(f=>f.path===path);
-    if(index<0)return;
-    selected.set(path);
-    s.toggle(path,true);
-    if(narrow())customNav.set(false);
-    list?.scrollToIndex({index,viewPosition:0,animated:false});
-  };
+  const { store, t } = p.model;
+  const s = p.state ?? createReview(store, t);
   let running = store.transcript().running,
     visible = p.active !== false;
   effect(() => {
     const next = store.transcript().running,
       showing = p.active !== false;
-    const refresh = (running && !next) || (s.ssh && showing && !visible);
+    const refresh =
+      (running && !next) || (showing && !visible && (s.ssh || s.snapshot()?.isRepo === false));
     running = next;
     visible = showing;
     if (refresh && (!s.ssh || showing)) {
@@ -152,6 +146,40 @@ function ReviewPane(p: ReviewProps) {
       return () => clearTimeout(timer);
     }
   });
+  return (
+    <If when={s.snapshot()?.isRepo === false} else={<ReviewContents {...p} state={s} />}>
+      <View testID="review-pane" style={{ flex: 1, justifyContent: "center" }}>
+        <Empty
+          icon="file"
+          title={t("当前工作区不在 Git 仓库中", "This workspace is outside a Git repository")}
+          hint={t(
+            "打开一个 Git 仓库目录后，这里会展示当前工作区的改动。",
+            "Open a Git repository to see changes in this workspace.",
+          )}
+        />
+      </View>
+    </If>
+  );
+}
+
+function ReviewContents(p: ReviewProps & { state: ReviewState }) {
+  const { store, t } = p.model;
+  const s = p.state;
+  const width = signal(0),
+    navWidth = signal(244),
+    customNav = signal<boolean | null>(null),
+    selected = signal("");
+  const narrow = () => width() < 680;
+  const tree = () => customNav() ?? !narrow();
+  let list: ListRef | undefined;
+  const go = (path: string) => {
+    const index = s.files().findIndex((f) => f.path === path);
+    if (index < 0) return;
+    selected.set(path);
+    s.toggle(path, true);
+    if (narrow()) customNav.set(false);
+    list?.scrollToIndex({ index, viewPosition: 0, animated: false });
+  };
   const find = reviewSearch(s, go, () => p.active !== false);
   effect(() => {
     if (s.ssh && p.active !== false) s.loadDiffs(!!find.query());
@@ -248,9 +276,7 @@ function ReviewPane(p: ReviewProps) {
                     title={
                       s.error()
                         ? t("无法读取改动", "Changes unavailable")
-                        : s.snapshot()?.isRepo === false
-                          ? t("未检测到 Git 仓库", "No Git repository found")
-                          : t("没有改动", "No changes")
+                        : t("没有改动", "No changes")
                     }
                     hint={
                       s.isSession()

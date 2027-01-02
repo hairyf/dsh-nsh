@@ -191,6 +191,19 @@ test("phone: the local link opens setup, account login and provider cancellation
   await app.press("id:onboarding-run-local");
   await app.press("id:local-install-start");
   await app.waitFor("text:选择其他提供商");
+  const whale = app.layout("id:onboarding-whale")!;
+  const back = app.layout("id:onboarding-switch-device")!;
+  expect(Math.abs(whale.x + whale.width / 2 - 180)).toBeLessThanOrEqual(1);
+  expect(back.y + back.height).toBeLessThanOrEqual(whale.y);
+  expect(app.layout("id:onboarding-title")!.height).toBeLessThan(60);
+  const login = app.layout("id:onboarding-login")!;
+  const providers = app.layout("id:onboarding-other-providers")!;
+  expect(Math.abs(login.x - app.layout("id:onboarding-title")!.x)).toBeLessThanOrEqual(1);
+  expect(providers.x).toBeGreaterThan(login.x + login.width);
+  expect(
+    Math.abs(providers.y + providers.height / 2 - login.y - login.height / 2),
+  ).toBeLessThanOrEqual(1);
+  expect(providers.x + providers.width).toBeLessThanOrEqual(360 - login.x);
   await app.press("id:onboarding-switch-device");
   await app.waitFor("id:mobile-scan-submit");
   await app.press("id:onboarding-run-local");
@@ -207,6 +220,26 @@ test("phone: the local link opens setup, account login and provider cancellation
   expect(app.shows("id:chats")).toBe(false);
   await app.press("id:onboarding-login");
   await app.waitFor("id:chats");
+});
+
+test("phone: large provider actions wrap on a narrow screen and stay left aligned", async () => {
+  const app = await open(fixture, {
+    platform: "ios",
+    width: 320,
+    height: 900,
+    fontScale: 1.4,
+    reducedMotion: true,
+    host: { params: { lang: "en" } },
+  });
+  await app.waitFor("id:onboarding-run-local");
+  await app.press("id:onboarding-run-local");
+  await app.press("id:local-install-start");
+  await app.waitFor("id:onboarding-login");
+  const login = app.layout("id:onboarding-login")!;
+  const providers = app.layout("id:onboarding-other-providers")!;
+  expect(providers.y).toBeGreaterThanOrEqual(login.y + login.height);
+  expect(providers.x).toBe(login.x);
+  expect(providers.clipped || login.clipped).toBe(false);
 });
 
 test("desktop can finish with another provider", async () => {

@@ -124,7 +124,12 @@ mount(() => {
         if (params.mode === "stop") {
           tunnel = off(params.target);
         } else if (params.mode === "quick" && ++quickAttempts === 1) {
-          tunnel = { ...off("quick"), status: "error", error: "rate-limit" };
+          tunnel = {
+            ...off("quick"),
+            status: "error",
+            error: "rate-limit",
+            retryAt: Date.now() + 3000,
+          };
         } else {
           const url =
             params.mode === "custom"

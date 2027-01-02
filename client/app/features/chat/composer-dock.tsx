@@ -15,7 +15,8 @@ import type { ComposerStatus } from "../../../inject/app-types";
 import { getActiveAppPlugins } from "../../../inject/app";
 import { Slot } from "../../../inject/slots";
 import { modelMenuControls, type ModelMenuPane } from "../../ui/model-menu";
-import { DraftChoices } from "./message-empty";
+import { EffortSlider } from "../../ui/effort-slider";
+import { DraftChoice, DraftChoices } from "./message-empty";
 import { SessionActivity } from "./session-activity";
 import { ModelSelector } from "../../shell/chrome";
 import {
@@ -270,9 +271,9 @@ export function ModelSettings(p: { store: DshStore; available?: number }) {
     pane.set(null);
   };
   const controls = modelMenuControls(store, dismiss, pane.set);
-  const choose = (kind: "model" | "effort") => {
+  const chooseModel = () => {
     dismiss();
-    store.overlay.set(kind);
+    store.overlay.set("model");
   };
   const title = () => zh() ? "选择模型" : "Choose model";
   const compact = () => (p.available ?? 360) < 96;
@@ -315,7 +316,7 @@ export function ModelSettings(p: { store: DshStore; available?: number }) {
                 testID="chat-model-options"
                 label={zh() ? "模型" : "Model"}
                 value={model()}
-                onPress={() => choose("model")}
+                onPress={chooseModel}
               />
               <Slot
                 name="conversation.input.model.options"
@@ -324,12 +325,7 @@ export function ModelSettings(p: { store: DshStore; available?: number }) {
                 include={(options) => (options.order ?? 0) < 0}
               />
               <If when={showEffort()}>
-                <ModelSettingRow
-                  testID="chat-effort-options"
-                  label={zh() ? "思考强度" : "Reasoning effort"}
-                  value={effort()}
-                  onPress={() => choose("effort")}
-                />
+                <EffortSlider store={store} />
               </If>
               <Slot
                 name="conversation.input.model.options"
@@ -414,12 +410,12 @@ export function ComposerDock(props: {
     enabled() ? getActiveAppPlugins(store, "app.composer.end").filter((p) => p.composerEnd) : [],
   );
   const EndActions = () => (
-        <Each of={actions()} key={(p) => p.meta.id}>
-          {(plugin) => {
-            const Action = plugin().composerEnd!;
-            return <Action store={store} Trigger={DockChoice} />;
-          }}
-        </Each>
+    <Each of={actions()} key={(p) => p.meta.id}>
+      {(plugin) => {
+        const Action = plugin().composerEnd!;
+        return <Action store={store} Trigger={props.separateControls ? DraftChoice : DockChoice} />;
+      }}
+    </Each>
   );
   const docks = computed(() =>
     enabled() ? getActiveAppPlugins(store, "app.composer.dock").filter((p) => p.composerDock) : [],

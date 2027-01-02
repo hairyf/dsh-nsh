@@ -1,6 +1,6 @@
 import { terminalCommands } from "../registry/terminal";
 import { createExtensions } from "../registry/runtime";
-import { missingChatProvider, providerChatFilter } from "../inject/providers";
+import { missingChatProvider, providerChatFilter, registeredProviders } from "../inject/providers";
 import { extensionEvents } from "../inject/extension-events";
 import { isSshPath, sshLocation, workspacePath } from "./ssh-workspace";
 import { isLocalPickerDevice } from "./workspace-access";
@@ -8,7 +8,7 @@ import { computed, effect, platform, setColorScheme, signal, Storage } from "nsh
 import type { RpcResult } from "./contracts/rpc";
 import { connectBridge, type NativeBackendLike, type Startup } from "./bridge";
 import { timedStep, type StartupProgress } from "./startup-detail";
-import { createSessions, type Delivery } from "./sessions";
+import { createSessions, type BillingPick, type Delivery } from "./sessions";
 import { createManagement } from "./management";
 import { allSlashContributions, resolveSlashCommand } from "./slash-commands";
 import { choiceLabel } from "./choice-labels";
@@ -70,6 +70,7 @@ export function createDshStore(backend: NativeBackendLike) {
     terminal ? reportSessionError : undefined,
     gateway,
     extensionEvents(management),
+    applyBilling,
   );
   type Catalog = RpcResult<"catalog/read">;
   const hostSelection = signal<Catalog["selection"]>(null);
@@ -175,6 +176,7 @@ export function createDshStore(backend: NativeBackendLike) {
     awaitingRemoteLogin = false;
     deviceId.set(id);
     if (!chat.switchOwner(deviceScope())) return;
+    confirmedBilling.set(null);
     providersByDevice.set(providerOwner,sessionProviders());
     providerOwner=deviceScope();
     sessionProviders.set(providersByDevice.get(providerOwner) ?? {});
@@ -381,16 +383,92 @@ export function createDshStore(backend: NativeBackendLike) {
     const id=chat.transcript().model;
     return findModel(id,sessionProviders()[sid]);
   }
+  function billingProvider(provider: string) {
+    return registeredProviders
+      .entries({ management })
+      .find(
+        ({ id, source }) =>
+          id === provider && !source.userDefined() && source.enabled() && source.selectBillingGroup,
+      )?.source;
+  }
+  let billingRequest: { generation: number; pick: BillingPick; result: Promise<void> } | undefined;
+  const confirmedBilling = signal<{ sessionId: string; pick: BillingPick } | null>(null);
+  function billingGroup(provider: string, model: string) {
+    const sessionId = chat.activeSessionId();
+    const confirmed = confirmedBilling();
+    const pick = sessionId
+      ? confirmed?.sessionId === sessionId
+        ? confirmed.pick
+        : null
+      : chat.draftSetup().billing;
+    return (
+      (sessionId && billingProvider(provider)?.currentBillingGroup?.({ sessionId, model })) ||
+      (pick?.provider === provider && pick.model === model ? pick.group : undefined)
+    );
+  }
+  function applyBilling(sessionId: string | null, pick: BillingPick) {
+    const generation = chat.draftGeneration();
+    if (billingRequest?.generation === generation && billingRequest.pick === pick)
+      return billingRequest.result;
+    const result = saveBilling(sessionId, pick).finally(() => {
+      if (billingRequest?.result === result) billingRequest = undefined;
+    });
+    billingRequest = { generation, pick, result };
+    return result;
+  }
+  async function saveBilling(sessionId: string | null, pick: BillingPick) {
+    const source = billingProvider(pick.provider);
+    const generation = chat.draftGeneration();
+    const matches = () =>
+      source === billingProvider(pick.provider) &&
+      generation === chat.draftGeneration() &&
+      sessionId === chat.activeSessionId() &&
+      currentModel()?.provider === pick.provider &&
+      currentModel()?.id === pick.model;
+    const unavailable = () =>
+      Error(
+        settings().lang === "zh-CN"
+          ? "计费分组不可用，请重新选择。"
+          : "Billing group unavailable. Choose again.",
+      );
+    const entry = source?.models?.().find((item) => item.id === pick.model && item.enabled);
+    if (
+      !source?.selectBillingGroup ||
+      !matches() ||
+      !entry?.billingGroups?.some((group) => group.group === pick.group)
+    )
+      throw unavailable();
+    await source.selectBillingGroup({ sessionId, model: pick.model, group: pick.group });
+    if (!matches()) throw unavailable();
+    if (sessionId) confirmedBilling.set({ sessionId, pick });
+    else chat.chooseSetup({ billing: pick });
+  }
+  async function selectBillingGroup(pick: BillingPick) {
+    const generation = chat.draftGeneration();
+    if (chat.syncing() || chat.sending() || billingRequest?.generation === generation) return false;
+    const sessionId = chat.activeSessionId();
+    if (
+      currentModel()?.provider !== pick.provider ||
+      currentModel()?.id !== pick.model ||
+      !sessionId
+    ) {
+      if (!selectModel(pick.provider, pick.model)) return false;
+    }
+    if (sessionId) chat.setPendingBilling(pick);
+    await applyBilling(sessionId, pick);
+    if (generation !== chat.draftGeneration()) return false;
+    if (sessionId) chat.setPendingBilling();
+    return true;
+  }
   function selectModel(provider: string, model: string, reasoningEffort?: string) {
     const entry = findModel(model, provider);
-    if (!entry || (reasoningEffort !== undefined && !entry.efforts.includes(reasoningEffort)))
-      return false;
+    if (!entry || (reasoningEffort && !entry.efforts.includes(reasoningEffort))) return false;
     const sessionId = chat.activeSessionId();
     if (!sessionId) {
       const effort =
         reasoningEffort ??
         (entry.efforts.includes(settings().defaultEffort) ? settings().defaultEffort : undefined);
-      chat.chooseSetup({ model: { provider, model, reasoningEffort: effort } });
+      chat.chooseSetup({ model: { provider, model, reasoningEffort: effort || undefined } });
       updateSettings({ defaultModel: modelKey(entry), defaultEffort: effort ?? "" });
       return true;
     }
@@ -398,9 +476,11 @@ export function createDshStore(backend: NativeBackendLike) {
       sessionId,
       provider,
       model,
-      reasoningEffort,
+      reasoningEffort: reasoningEffort || undefined,
     });
     if (!selected) return false;
+    if (currentModel()?.provider !== provider || currentModel()?.id !== model)
+      chat.setPendingBilling();
     sessionProviders.update((p) => ({ ...p, [sessionId]: selected.provider }));
     chat.transcript.update((value) => ({
       ...value,
@@ -822,6 +902,8 @@ export function createDshStore(backend: NativeBackendLike) {
     restoreCachedDevice,
     conversation,
     selectModel,
+    selectBillingGroup,
+    billingGroup,
     modelSelected,
     sessionTree,
     migrations,

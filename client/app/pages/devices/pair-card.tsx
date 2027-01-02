@@ -222,9 +222,19 @@ export function GatewayPairCard(p: GatewayPairProps) {
       : t("请将手机和电脑连接到同一网络", "Connect both devices to the same network.");
   };
   const activeIroh = () => (stopping() ?? mode()) === "iroh";
+  const useIroh = () => {
+    const channel = tunnelFor(gateway(), "iroh");
+    selected.set("iroh");
+    if (channel?.status === "off" || channel?.status === "error") {
+      void configureTunnel({ mode: "iroh" });
+    } else if (channel?.status === "ready" && (channel.pairing?.expires ?? 0) <= Date.now()) {
+      void renew();
+    }
+  };
+  const deadline = computed(() => tunnel()?.retryAt ?? expires());
   effect(() => {
-    const until = expires();
-    if (!until || arrived()) return;
+    const until = deadline();
+    if (!until || (arrived() && !setup())) return;
     now.set(Date.now());
     if (until <= Date.now()) return;
     const tick = setInterval(() => {
@@ -266,7 +276,15 @@ export function GatewayPairCard(p: GatewayPairProps) {
       </View>
       <If
         when={!setup()}
-        else={<TunnelSetup store={p.store} controller={p.controller} mode={mode} />}
+        else={
+          <TunnelSetup
+            store={p.store}
+            controller={p.controller}
+            mode={mode}
+            now={now}
+            useIroh={useIroh}
+          />
+        }
       >
         <View
           style={{

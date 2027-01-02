@@ -1,0 +1,31 @@
+<WixLocalization Culture="zh-CN" Language="2052" xmlns="http://wixtoolset.org/schemas/v4/wxl">
+  <String Id="Caption" Value="[WixBundleName] 安装程序" />
+  <String Id="Title" Value="[WixBundleName]" />
+  <String Id="InstallVersion" Value="版本 [WixBundleVersion]" />
+  <String Id="ConfirmCancelMessage" Value="确定要取消安装吗？" />
+  <String Id="ExecuteUpgradeRelatedBundleMessage" Value="旧版本" />
+  <String Id="HelpText" Value="/install 安装，/repair 修复，/uninstall 卸载，/layout 提取本地副本。&#xA;/quiet 静默执行，/passive 仅显示进度，/norestart 不自动重启。&#xA;/log 指定日志文件。" />
+  <String Id="HelpCloseButton" Value="关闭" />
+  <String Id="InstallInstallButton" Value="安装" />
+  <String Id="InstallCancelButton" Value="取消" />
+  <String Id="OptionsLocationLabel" Value="安装目录" />
+  <String Id="OptionsBrowseButton" Value="浏览…" />
+  <String Id="ProgressHeader" Value="正在处理" />
+  <String Id="OverallProgressPackageText" Value="正在准备…" />
+  <String Id="ProgressCancelButton" Value="取消" />
+  <String Id="ModifyHeader" Value="管理已安装的应用" />
+  <String Id="ModifyRepairButton" Value="修复" />
+  <String Id="ModifyUninstallButton" Value="卸载" />
+  <String Id="ModifyCancelButton" Value="取消" />
+  <String Id="SuccessHeader" Value="操作已完成" />
+  <String Id="SuccessInstallHeader" Value="安装完成" />
+  <String Id="SuccessUninstallHeader" Value="卸载完成" />
+  <String Id="SuccessRepairHeader" Value="修复完成" />
+  <String Id="SuccessRestartText" Value="请重启电脑以完成操作。" />
+  <String Id="SuccessRestartButton" Value="重启" />
+  <String Id="SuccessCloseButton" Value="完成" />
+  <String Id="FailureHeader" Value="操作失败" />
+  <String Id="FailureHyperlinkLogText" Value="&lt;a href=&quot;#&quot;&gt;查看安装日志&lt;/a&gt;" />
+  <String Id="FailureRestartButton" Value="重启" />
+  <String Id="FailureCloseButton" Value="关闭" />
+</WixLocalization>

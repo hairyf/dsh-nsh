@@ -4,7 +4,6 @@ import {
   effect,
   lifecycle,
   openUrl,
-  platform,
   Scroll,
   signal,
   Text,
@@ -35,11 +34,12 @@ import {
   dialogTitle,
   dialogText,
   IconTile,
-  RowLabel,
+  Segmented,
 } from "../../../../../client/components/gallery-ui";
 import { localized, type Announcement } from "../../shared/news/announcements";
 import { releaseFor } from "../../shared/news/releases";
 import { DsBotIcon } from "../avatar/avatar";
+import type { DshStore } from "../../../../../client/shared/app-store";
 import type { Translate } from "../contracts";
 import type { News } from "./state";
 
@@ -70,7 +70,7 @@ function NewsDialog(
         margin: "auto",
         width: 460,
         maxWidth: "92%",
-        maxHeight: Math.min(p.id === "bot-release-dialog" ? 660 : 640, viewport().height - 48),
+        maxHeight: Math.min(p.id === "bot-release-dialog" ? 760 : 640, viewport().height - 48),
       }}
     >
       <View testID={p.id} style={{ ...dialogCard(), maxHeight: "100%" }}>
@@ -261,6 +261,7 @@ export function Announcements(
 }
 
 export interface NewsLinks {
+  store?: DshStore;
   openPlugins?: () => void;
   openSettings?: () => void;
 }
@@ -297,30 +298,59 @@ function Highlights(p: DialogProps & NewsLinks & { open: (url: string) => void }
     },
   ] as const;
   const available = cards.filter((card) => card.action);
+  const height = () => (viewport().width < 420 ? 214 : 178);
   return (
-    <Card>
+    <Card style={{ flexShrink: 0 }}>
       <Carousel
         index={slide()}
         onChange={(e) => slide.set(e.index)}
         accessibilityLabel={t("功能亮点", "Feature highlights")}
-        style={{ gap: 8 }}
+        style={{ gap: 8, flexShrink: 0 }}
       >
-        <CarouselContent
-          style={{ height: viewport().width < 360 ? 175 : platform.desktop ? 124 : 145 }}
-        >
+        <CarouselContent style={{ height: height(), flexShrink: 0 }}>
           <Each of={available} key={(card) => card.icon}>
             {(card) => (
               <CarouselItem
                 accessibilityLabel={card().title}
-                style={{ width: "100%", justifyContent: "center", gap: 10 }}
+                style={{ width: "100%", height: height(), flexShrink: 0 }}
               >
-                <View style={{ flexDirection: "row", gap: 10, alignItems: "center" }}>
-                  <IconTile name={card().icon} size={34} />
-                  <View style={{ flex: 1 }}>
-                    <RowLabel strong label={card().title} detail={card().summary} />
-                  </View>
-                </View>
-                <Actions>
+                <View class="w-full h-full items-center justify-center gap-2">
+                  <If when={card().icon === "controls" && !!p.store?.settings?.().colorScheme}>
+                    <View class="w-full">
+                      <Segmented
+                        fill
+                        options={
+                          [
+                            { value: "system", label: t("跟随系统", "System") },
+                            { value: "light", label: t("浅色", "Light") },
+                            { value: "dark", label: t("深色", "Dark") },
+                          ] as const
+                        }
+                        value={p.store!.settings().colorScheme}
+                        onChange={(colorScheme) => p.store!.updateSettings({ colorScheme })}
+                      />
+                    </View>
+                  </If>
+                  <If when={card().icon === "controls" && !p.store?.settings?.().colorScheme}>
+                    <IconTile name="controls" size={36} />
+                  </If>
+                  <If when={card().icon === "puzzle"}>
+                    <View class="flex-row items-center gap-3">
+                      <IconTile name="puzzle" size={36} />
+                      <IconTile name="spark" size={36} />
+                      <IconTile name="link" size={36} />
+                    </View>
+                  </If>
+                  <If when={card().icon === "spark"}>
+                    <View class="flex-row items-center gap-2">
+                      <DsBotIcon size={36} />
+                      <Badge tone="info" label="Alpha" />
+                    </View>
+                  </If>
+                  <Text class="text-base font-semibold text-foreground text-center">
+                    {card().title}
+                  </Text>
+                  <Text class="text-sm text-muted-foreground text-center">{card().summary}</Text>
                   <Button
                     testID={"bot-news-feature-" + card().icon}
                     size="small"
@@ -331,7 +361,7 @@ function Highlights(p: DialogProps & NewsLinks & { open: (url: string) => void }
                       card().action?.();
                     }}
                   />
-                </Actions>
+                </View>
               </CarouselItem>
             )}
           </Each>

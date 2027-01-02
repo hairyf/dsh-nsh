@@ -503,6 +503,9 @@ export interface ChannelTestResult {
 }
 
 export interface ModelCatalogEntry {
+  description?: string;
+  billingGroup?: import("@dsh-nsh/extensions").BillingGroup;
+  badge?: { text: string | Record<string, string>; tone?: string };
   id: string;
   provider: string;
   label: string;
@@ -628,6 +631,7 @@ export interface ReviewFile {
   truncated: boolean;
 }
 export interface ReviewSnapshot {
+  isRepo?: boolean;
   root: string;
   branch: string;
   fingerprint: string;

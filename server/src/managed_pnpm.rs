@@ -51,8 +51,6 @@ pub(crate) async fn ensure_reporting(
     progress: &impl Fn(&str, u8, &str),
     transfer: &impl Fn(crate::types::DownloadTransfer),
 ) -> Result<PathBuf> {
-    #[cfg(target_os = "android")]
-    let _ = transfer;
     let bin = bin_dir(home);
     let root = bin.parent().unwrap().to_owned();
     let (lock, installed) = tokio::task::spawn_blocking({
@@ -80,7 +78,6 @@ pub(crate) async fn ensure_reporting(
     }
     let bytes = match &crate::offline::BUNDLE {
         Some(bundle) => std::borrow::Cow::Borrowed(bundle.pnpm),
-        #[cfg(not(target_os = "android"))]
         None => std::borrow::Cow::Owned(
             crate::tools::download_archive(
                 home,
@@ -101,8 +98,6 @@ pub(crate) async fn ensure_reporting(
             )
             .await?,
         ),
-        #[cfg(target_os = "android")]
-        None => std::borrow::Cow::Owned(crate::install::android::asset("pnpm.tgz").await?),
     };
     tokio::task::spawn_blocking(move || {
         // Keep the cross-process lock through publication even if the caller cancels.

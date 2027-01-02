@@ -10,7 +10,7 @@ import { addBrowserComment } from "../chat/draft-comments";
 import { computed, effect, linkedSignal, openUrl, signal, Text, View, WebView, type WebViewNavigation, type WebViewRef } from "nsh";
 import { Button as BaseButton, Command, Menu, type CommandItem } from "nsh/base";
 import { alpha, Button, colors, fieldText, Icon, menuPopup, type IconName } from "../../../components/gallery-ui";
-import { Action, Tool } from "../sessions/controls";
+import { Action, pointer, Tool } from "../sessions/controls";
 import { isSshPath, workspacePath } from "../ssh-workspace/active";
 import { RemoteTerminalMenu } from "../ssh-workspace/terminal-menu";
 import { CommandEmpty } from "../../../components/gallery-ui/command";
@@ -33,6 +33,7 @@ export function Launcher(p: {
 }) {
   const { t, store, data } = p.model;
   const query = signal("");
+  const searchHeight = pointer ? 34 : 40;
   const hint = () =>
     p.tools && !p.tools.includes("browser")
       ? t("搜索", "Search")
@@ -95,16 +96,22 @@ export function Launcher(p: {
           searchPrefix={<Icon name="search" size={16} tint={colors.muted} />}
           searchBarStyle={{
             ...row,
+            gap: 8,
             paddingHorizontal: 13,
-            height: 34,
+            height: searchHeight,
             borderWidth: 1,
-            borderRadius: 17,
+            borderRadius: searchHeight / 2,
             borderColor: alpha(colors.text, 0.15),
             backgroundColor: colors.surface,
-            marginRight: p.tools ? 0 : 36,
+            marginRight: p.tools ? 0 : searchHeight + 8,
             marginBottom: 14,
           }}
-          searchStyle={{ ...fieldText({ inWell: true }), flex: 1 }}
+          searchStyle={{
+            ...fieldText({ inWell: true }),
+            paddingHorizontal: 0,
+            minWidth: 0,
+            height: searchHeight - 2,
+          }}
           listStyle={{ flex: 1 }}
           empty={
             <CommandEmpty
@@ -205,11 +212,11 @@ export function Launcher(p: {
           }}
         />
         <If when={!p.tools}>
-          <View style={{ position: "absolute", top: 2, right: 0 }}>
+          <View style={{ position: "absolute", top: 0, right: 0 }}>
             <Menu
               {...menuPopup()}
               align="end"
-              trigger={<Tool name="more-vertical" label={t("更多", "More")} />}
+              trigger={<Tool side={searchHeight} name="more-vertical" label={t("更多", "More")} />}
             >
               <Action label={t("轨迹", "Trace")} onSelect={() => p.open("trajectory")} />
               <Action label={t("进度", "Progress")} onSelect={() => p.open("progress")} />

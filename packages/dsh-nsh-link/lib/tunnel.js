@@ -2,7 +2,9 @@
 import { execFile, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { createInterface } from 'node:readline';
 import http from 'node:http';
 import net from 'node:net';
 import { join } from 'node:path';
@@ -265,6 +267,7 @@ export class TunnelManager extends EventEmitter {
   #progress = null;
   #url = null;
   #error = null;
+  #retryAt = 0;
   #bridge = null;
   #iroh = null;
   #child = null;
@@ -324,13 +327,14 @@ export class TunnelManager extends EventEmitter {
       progress: this.#progress,
       url: this.#url,
       error: this.#error,
+      ...(this.#error === 'rate-limit' ? { retryAt: this.#retryAt } : {}),
       customUrl: this.#customUrl,
       localAddress: this.#bridge ? `127.0.0.1:${this.#bridge.port}` : null,
     };
   }
 
   async stop() {
-    this.#gen++;
+    const gen = ++this.#gen;
     this.#abort?.abort();
     this.#abort = null;
     if (this.#child) {
@@ -348,7 +352,7 @@ export class TunnelManager extends EventEmitter {
       this.#bridge = null;
       await bridge.close().catch(() => {});
     }
-    this.#setState({ status: 'off', progress: null, url: null, error: null });
+    if (this.#gen === gen) this.#setState({ status: 'off', progress: null, url: null, error: null });
     return this.state();
   }
 
@@ -359,8 +363,14 @@ export class TunnelManager extends EventEmitter {
     }
 
     const normalized = mode === 'custom' ? customTunnelUrl(url) : null;
-    if (this.#status !== 'off' && this.#status !== 'failed') throw new Error('gateway/tunnel-busy');
-    if (this.#status === 'failed') await this.stop();
+    if (this.#status !== 'off' && this.#status !== 'failed') {
+      if (mode === 'custom') throw new Error('gateway/tunnel-busy');
+      return this.state();
+    }
+    if (this.#retryAt > Date.now()) {
+      this.#setState({ status: 'failed', error: 'rate-limit' });
+      return this.state();
+    }
     const gen = ++this.#gen;
 
     if (mode === 'custom') {
@@ -418,12 +428,19 @@ export class TunnelManager extends EventEmitter {
     this.#setState({ mode: 'quick', status: 'starting', progress: null, url: null, error: null });
     this.#runQuickTunnel(gen, abort.signal).catch((error) => {
       if (this.#gen === gen && !abort.signal.aborted) {
+        this.#abort = null;
+        const bridge = this.#bridge;
+        this.#bridge = null;
+        void bridge?.close().catch(() => {});
+        if (error.message === 'rate-limit') this.#retryAt = Date.now() + 60_000;
+        const known = ['rate-limit', 'tunnel-exited', 'spawn-failed', 'download-failed',
+          'checksum-mismatch', 'unsupported-platform', 'oversized-binary', 'startup-timeout'];
         this.#setState({
           mode: 'quick',
           status: 'failed',
           progress: null,
           url: null,
-          error: error?.message || 'quick-failed',
+          error: known.includes(error.message) ? error.message : 'quick-failed',
         });
       }
     });
@@ -441,56 +458,70 @@ export class TunnelManager extends EventEmitter {
     this.#bridge = bridge;
     this.#setState({ mode: 'quick', status: 'starting', progress: null, url: null, error: null });
 
-    const child = spawn(
-      exe,
-      ['tunnel', '--no-autoupdate', '--url', `http://127.0.0.1:${this.#bridge.port}`],
-      { stdio: ['ignore', 'pipe', 'pipe'] },
-    );
-    this.#child = child;
-
-    let rateLimited = false;
-    const onLine = (chunk) => {
-      if (this.#gen !== gen) return;
-      const text = chunk.toString('utf8');
-      if (/429\s+Too Many Requests|too many requests|rate limit/i.test(text)) {
-        rateLimited = true;
-      }
-      const match = text.match(/https:\/\/([a-z0-9-]+\.trycloudflare\.com)/i);
-      if (match && this.#status !== 'ready') {
-        this.#setState({
-          mode: 'quick',
-          status: 'ready',
-          progress: null,
-          url: `wss://${match[1].toLowerCase()}`,
-          error: null,
+    // Ignore named tunnels and credentials from the desktop process.
+    const work = mkdtempSync(join(tmpdir(), 'dsh-quick-'));
+    try {
+      const config = join(work, 'config.yml');
+      writeFileSync(config, '{}\n');
+      const env = { HOME: work, USERPROFILE: work };
+      if (process.platform === 'win32') env.SystemRoot = process.env.SystemRoot;
+      const child = spawn(
+        exe,
+        ['tunnel', '--no-autoupdate', '--config', config, '--url', `http://127.0.0.1:${bridge.port}`],
+        { cwd: work, env, windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] },
+      );
+      this.#child = child;
+      try {
+        await watchQuickTunnel(child, (url) => {
+          if (this.#gen === gen && !signal.aborted) {
+            this.#setState({ status: url ? 'ready' : 'starting', url });
+          }
         });
+      } finally {
+        if (this.#child === child) this.#child = null;
       }
-    };
-    child.stdout.on('data', onLine);
-    child.stderr.on('data', onLine);
-    child.once('exit', () => {
-      if (this.#child === child) this.#child = null;
-      if (this.#gen === gen && !signal.aborted && this.#status !== 'off') {
-        this.#setState({
-          mode: 'quick',
-          status: 'failed',
-          progress: null,
-          url: null,
-          error: rateLimited ? 'rate-limit' : 'tunnel-exited',
-        });
-      }
-    });
-    child.once('error', () => {
-      if (this.#child === child) this.#child = null;
-      if (this.#gen === gen && !signal.aborted) {
-        this.#setState({
-          mode: 'quick',
-          status: 'failed',
-          progress: null,
-          url: null,
-          error: 'spawn-failed',
-        });
-      }
-    });
+    } finally {
+      rmSync(work, { recursive: true, force: true });
+    }
   }
+}
+
+// cloudflared writes the assigned URL before it establishes a usable connection.
+export function watchQuickTunnel(child, onEndpoint) {
+  return new Promise((_, reject) => {
+    let endpoint;
+    let registered = false;
+    let failure = 'tunnel-exited';
+    const expire = () => {
+      failure = 'startup-timeout';
+      child.kill();
+    };
+    let timer = setTimeout(expire, 60_000);
+    child.once('error', () => { failure = 'spawn-failed'; });
+    child.once('close', () => {
+      clearTimeout(timer);
+      reject(new Error(failure));
+    });
+    const lines = createInterface({ input: child.stderr });
+    lines.on('line', (line) => {
+      if (!endpoint) {
+        if (/\b(?:status[ :=]+429\b|429 Too Many Requests\b)/i.test(line)) {
+          failure = 'rate-limit';
+          child.kill();
+          return;
+        }
+        const match = line.match(/https:\/\/([a-z0-9-]+)\.trycloudflare\.com(?=\s|$)/);
+        if (match && match[1] !== 'api') endpoint = 'wss://' + match[1] + '.trycloudflare.com/';
+      }
+      if (endpoint && line.includes('Registered tunnel connection')) {
+        clearTimeout(timer);
+        registered = true;
+        onEndpoint(endpoint);
+      } else if (registered && /Connection terminated|Retrying connection/.test(line)) {
+        registered = false;
+        timer = setTimeout(expire, 60_000);
+        onEndpoint(null);
+      }
+    });
+  });
 }

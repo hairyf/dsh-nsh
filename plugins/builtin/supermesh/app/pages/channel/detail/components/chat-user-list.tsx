@@ -203,37 +203,90 @@ export function ChatUserList(props: {
               return Boolean(m && m.senderName && m.senderName !== m.senderId);
             };
             return (
-              <View style={{
-                height: 28,
-                maxWidth: "100%",
-                flexDirection: "row",
-                alignItems: "center",
-                gap: 6,
-                borderRadius: 8,
-                borderWidth: 1,
-                borderColor: colors.border,
-                backgroundColor: colors.well,
-                paddingLeft: 10,
-                paddingRight: 6,
-              }}>
-                <If when={!!matchedBinding()} else={
-                  <If when={hasNickname()} else={
-                    <Text style={{ fontSize: 12, color: colors.text, fontFamily: "monospace", numberOfLines: 1 }}>
-                      {formatShortMemberId(userId())}
-                    </Text>
-                  }>
-                    <View style={{ flexDirection: "row", alignItems: "baseline", gap: 6, flexShrink: 1, minWidth: 0 }}>
-                      <Text style={{ fontSize: 12, fontWeight: "500", color: colors.text, numberOfLines: 1, flexShrink: 1 }}>
-                        {matchedMember()!.senderName}
-                      </Text>
-                      <Text style={{ fontSize: 12, color: colors.faint, fontVariant: ["tabular-nums"], flexShrink: 0 }}>
-                        {formatShortMemberId(userId())}
-                      </Text>
-                    </View>
-                  </If>
-                }>
-                  <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 1, minWidth: 0 }}>
-                    <Text style={{ fontSize: 12, fontWeight: "500", color: colors.text, numberOfLines: 1 }}>
+              <View
+                style={{
+                  height: 28,
+                  maxWidth: "100%",
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 6,
+                  borderRadius: 8,
+                  borderWidth: 1,
+                  borderColor: colors.border,
+                  backgroundColor: colors.raised,
+                  paddingLeft: 10,
+                  paddingRight: 6,
+                }}
+              >
+                <If
+                  when={!!matchedBinding()}
+                  else={
+                    <If
+                      when={hasNickname()}
+                      else={
+                        <Text
+                          style={{
+                            fontSize: 12,
+                            color: colors.text,
+                            fontFamily: "monospace",
+                            numberOfLines: 1,
+                          }}
+                        >
+                          {formatShortMemberId(userId())}
+                        </Text>
+                      }
+                    >
+                      <View
+                        style={{
+                          flexDirection: "row",
+                          alignItems: "baseline",
+                          gap: 6,
+                          flexShrink: 1,
+                          minWidth: 0,
+                        }}
+                      >
+                        <Text
+                          style={{
+                            fontSize: 12,
+                            fontWeight: "500",
+                            color: colors.text,
+                            numberOfLines: 1,
+                            flexShrink: 1,
+                          }}
+                        >
+                          {matchedMember()!.senderName}
+                        </Text>
+                        <Text
+                          style={{
+                            fontSize: 12,
+                            color: colors.faint,
+                            fontVariant: ["tabular-nums"],
+                            flexShrink: 0,
+                          }}
+                        >
+                          {formatShortMemberId(userId())}
+                        </Text>
+                      </View>
+                    </If>
+                  }
+                >
+                  <View
+                    style={{
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: 6,
+                      flexShrink: 1,
+                      minWidth: 0,
+                    }}
+                  >
+                    <Text
+                      style={{
+                        fontSize: 12,
+                        fontWeight: "500",
+                        color: colors.text,
+                        numberOfLines: 1,
+                      }}
+                    >
                       {userId()}
                     </Text>
                     <Text style={{ fontSize: 11, color: colors.faint, flexShrink: 0 }}>

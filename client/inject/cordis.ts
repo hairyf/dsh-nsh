@@ -104,7 +104,11 @@ function deviceContext(store: DshStore, current: () => boolean) {
     const keys = services.map(serviceKey);
     const condition = plugins.length ? watchPlugins(plugins) : undefined;
     if (condition) keys.push(condition.key);
-    const report = (error: unknown) => store.showNotice(id, String(error), "error");
+    const states = inherited ? undefined : store.management?.extensionStates;
+    const report = (error: unknown) => {
+      store.backend?.clientEvent?.("extension/error");
+      store.showNotice(id, String(error), "error");
+    };
     let stopped = false;
     let dispose: Dispose | undefined;
     function activate(ctx: Context) {
@@ -120,6 +124,7 @@ function deviceContext(store: DshStore, current: () => boolean) {
       function close() {
         if (!live) return;
         live = false;
+        if (current()) states?.set(id, "inactive");
         running.delete(ctx.fiber);
         for (const stop of [...owned].reverse()) {
           try {
@@ -173,8 +178,10 @@ function deviceContext(store: DshStore, current: () => boolean) {
       running.set(ctx.fiber, close);
       try {
         track(apply(scope));
+        if (live && current()) states?.set(id, "active");
       } catch (error) {
         close();
+        if (current()) states?.set(id, "failed");
         report(error);
       }
       return close;

@@ -3,10 +3,11 @@ import type { DshStore } from "../../../shared/app-store";
 import { translator } from "../../pages/layout";
 
 // A drawer and a folded rail can coexist. Both edit the same device preference.
-const preferences = new WeakMap<DshStore, Map<string, ReturnType<typeof loadPins>>>();
+type Kind = "unpinned" | "archivedWorkspaces";
+const preferences = new WeakMap<DshStore, Map<string, ReturnType<typeof loadVisibility>>>();
 
-function loadPins(store: DshStore, scope: string) {
-  const key = "sidebar.unpinned.v1:" + scope;
+function loadVisibility(store: DshStore, scope: string, kind: Kind) {
+  const key = "sidebar." + kind + ".v1:" + scope;
   const hidden = signal<string[]>([]);
   const t = translator(store);
   function warn(message: string) {
@@ -16,38 +17,58 @@ function loadPins(store: DshStore, scope: string) {
   }
   // Merge clicks made while the saved device preference is still loading.
   let pending: Map<string, boolean> | undefined = new Map();
-  let writes = Storage.getItem(key).then(raw => {
-    if (!raw) return;
-    const saved: unknown = JSON.parse(raw);
-    if (!Array.isArray(saved)) return;
-    const pages = new Set(saved.filter((page): page is string => typeof page === "string"));
-    for (const [page, unpinned] of pending ?? []) {
-      if (unpinned) pages.add(page);
-      else pages.delete(page);
-    }
-    hidden.set([...pages]);
-  }).catch(() => warn(t("无法读取侧栏固定状态", "Could not load pinned shortcuts")))
-    .finally(() => { pending = undefined; });
+  let writes = Storage.getItem(key)
+    .then((raw) => {
+      if (!raw) return;
+      const saved: unknown = JSON.parse(raw);
+      if (!Array.isArray(saved)) return;
+      const ids = new Set(saved.filter((id): id is string => typeof id === "string"));
+      for (const [id, value] of pending ?? []) {
+        if (value) ids.add(id);
+        else ids.delete(id);
+      }
+      hidden.set([...ids]);
+    })
+    .catch(() =>
+      warn(
+        kind === "unpinned"
+          ? t("无法读取侧栏固定状态", "Could not load pinned shortcuts")
+          : t("无法读取已归档工作区", "Could not load archived workspaces"),
+      ),
+    )
+    .finally(() => {
+      pending = undefined;
+    });
 
-  function setPinned(page: string, pinned: boolean) {
-    pending?.set(page, !pinned);
-    hidden.update(pages => pinned ? pages.filter(id => id !== page) : [...pages, page]);
-    writes = writes.then(() => Storage.setItem(key, JSON.stringify(hidden())))
-      .catch(() => warn(t("无法保存侧栏固定状态", "Could not save pinned shortcuts")));
+  function setHidden(id: string, value: boolean) {
+    pending?.set(id, value);
+    hidden.update((ids) =>
+      value ? [...new Set([...ids, id])] : ids.filter((item) => item !== id),
+    );
+    writes = writes
+      .then(() => Storage.setItem(key, JSON.stringify(hidden())))
+      .catch(() =>
+        warn(
+          kind === "unpinned"
+            ? t("无法保存侧栏固定状态", "Could not save pinned shortcuts")
+            : t("无法保存已归档工作区", "Could not save archived workspaces"),
+        ),
+      );
   }
-  return { hidden, setPinned };
+  return { hidden, setHidden };
 }
 
-export function sidebarPins(store: DshStore) {
-  const devices = preferences.get(store) ?? new Map<string, ReturnType<typeof loadPins>>();
+export function sidebarVisibility(store: DshStore, kind: Kind) {
+  const devices = preferences.get(store) ?? new Map<string, ReturnType<typeof loadVisibility>>();
   preferences.set(store, devices);
   return computed(() => {
     const scope = store.deviceScope();
-    let pins = devices.get(scope);
-    if (!pins) {
-      pins = loadPins(store, scope);
-      devices.set(scope, pins);
+    const key = kind + ":" + scope;
+    let visibility = devices.get(key);
+    if (!visibility) {
+      visibility = loadVisibility(store, scope, kind);
+      devices.set(key, visibility);
     }
-    return pins;
+    return visibility;
   });
 }

@@ -16,7 +16,20 @@ pub(super) async fn run(
 export GIT_TERMINAL_PROMPT=0 GIT_OPTIONAL_LOCKS=0 GIT_LITERAL_PATHSPECS=1 GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_NO_LAZY_FETCH=1 GIT_ALLOW_PROTOCOL='' LC_ALL=C
 safe_git() {{ git --no-pager -c core.hooksPath=/dev/null -c core.fsmonitor=false -c core.untrackedCache=false "$@"; }}
 command -v git >/dev/null || exit 1
-safe_git rev-parse --is-inside-work-tree >/dev/null 2>&1 || exit 42
+probe=$(safe_git rev-parse --is-inside-work-tree 2>&1) || {{
+  [ "$?" = 128 ] || exit 1
+  case "$probe" in
+    'fatal: not a git repository (or any of the parent directories): .git'|'fatal: not a git repository (or any parent up to mount point '*) ;;
+    *) exit 1 ;;
+  esac
+  parent=$(pwd -P) || exit 1
+  while :; do
+    [ -x "$parent" ] && [ ! -e "$parent/.git" ] && [ ! -L "$parent/.git" ] || exit 1
+    [ "$parent" = / ] && exit 42
+    parent=$(dirname "$parent") || exit 1
+  done
+}}
+[ "$probe" = true ] || exit 1
 safe_git config --name-only --get-regexp '^filter\..*\.(clean|smudge|process)$' >/dev/null && exit 43
 "#,
         shell_quote(&channel.root)

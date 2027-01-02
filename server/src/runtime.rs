@@ -170,6 +170,7 @@ impl StartupExit {
 }
 
 pub struct RuntimeSupervisor {
+    pub(crate) logs: std::sync::Arc<crate::diagnostics::Logs>,
     dsh_home: PathBuf,
     profile: String,
     client: Option<String>,
@@ -217,6 +218,7 @@ impl RuntimeSupervisor {
         client: Option<String>,
     ) -> Self {
         Self {
+            logs: std::sync::Arc::new(crate::diagnostics::Logs::new(&dsh_home)),
             dsh_home,
             profile: profile.clone(),
             client: sanitize_client_tag(client),
@@ -271,6 +273,8 @@ impl RuntimeSupervisor {
             // supervisor has a host URL, never a remote-only connection.
             let mut st = self.status.lock().unwrap();
             if st.dsh_url.is_some() && !ios::running() {
+                self.logs
+                    .record(crate::diagnostics::Event::RuntimeExited { exit: None });
                 st.connected = false;
                 st.phase = RuntimePhase::Error;
                 st.last_error = Some("The local iOS runtime exited.".to_owned());
@@ -286,6 +290,8 @@ impl RuntimeSupervisor {
         {
             let mut st = self.status.lock().unwrap();
             if st.connected {
+                self.logs
+                    .record(crate::diagnostics::Event::RuntimeExited { exit: exit.code() });
                 st.connected = false;
                 st.phase = RuntimePhase::Error;
                 st.last_error = Some(format!("DSH exited with {exit}"));
@@ -298,6 +304,8 @@ impl RuntimeSupervisor {
             && !is_pid_alive(pid)
         {
             *attached = None;
+            self.logs
+                .record(crate::diagnostics::Event::RuntimeExited { exit: None });
             let mut st = self.status.lock().unwrap();
             st.connected = false;
             st.phase = RuntimePhase::Stopped;
@@ -315,6 +323,10 @@ impl RuntimeSupervisor {
 
     pub fn set_connected(&self, connected: bool) {
         let mut st = self.status.lock().unwrap();
+        if connected != st.connected {
+            self.logs
+                .record(crate::diagnostics::Event::Connection(connected));
+        }
         st.connected = connected;
         if connected {
             st.phase = if st.safe_mode {
@@ -389,7 +401,7 @@ impl RuntimeSupervisor {
                 }
                 RuntimePhase::Detecting => "Could not locate or prepare the DSH runtime.",
                 RuntimePhase::Downloading if cfg!(target_os = "android") => {
-                    "Could not set up the bundled Android runtime."
+                    "Could not install the Android runtime. Check your connection and free storage."
                 }
                 RuntimePhase::Downloading => {
                     match st.installation.as_ref().map(|info| info.component.as_str()) {
@@ -433,15 +445,31 @@ impl RuntimeSupervisor {
         let _guard = self.start_gate.lock().await;
         let result = self
             .launch(safe_mode, |stage, percent, message| {
-                *self.progress.lock().unwrap() = Some(RuntimeProgress {
+                let mut progress = self.progress.lock().unwrap();
+                let changed = progress
+                    .as_ref()
+                    .is_none_or(|previous| previous.stage != stage);
+                *progress = Some(RuntimeProgress {
                     stage: stage.to_owned(),
                     percent,
                     message: message.to_owned(),
                 });
+                drop(progress);
+                if changed {
+                    self.logs.record(crate::diagnostics::Event::Stage {
+                        update: false,
+                        stage: stage.into(),
+                    });
+                }
                 on_progress(stage, percent, message);
             })
             .await;
         if let Err(ref err) = result {
+            let progress = self.startup_progress();
+            let stage = progress
+                .as_ref()
+                .map_or("start", |step| step.stage.as_str());
+            self.logs.startup_failed(stage, err);
             eprintln!("[dsh-nsh] local runtime startup failed: {err:#}");
             if let Some(failure) = err.downcast_ref::<crate::install::NpmFailure>() {
                 self.record_error(&failure.to_string());
@@ -972,15 +1000,13 @@ impl RuntimeSupervisor {
                 info.transfer = Some(data);
             }
         };
-        if crate::toolchain::available() {
+        if !cfg!(target_os = "android") && crate::toolchain::available() {
             progress("tools", 0, "checking Node.js, npm and pnpm");
             // Optional tool provisioning cannot prevent an offline standalone launch.
             if let Err(err) =
                 crate::tools::ensure_with_progress(&self.dsh_home, &report, &transfer).await
             {
-                if !cfg!(target_os = "android")
-                    && crate::install::detect_dsh(&self.dsh_home).is_none()
-                {
+                if crate::install::detect_dsh(&self.dsh_home).is_none() {
                     self.record_error(tool_failure(&err));
                     return Err(err);
                 }
@@ -1100,9 +1126,15 @@ impl RuntimeSupervisor {
 
     fn update_phase(&self, phase: RuntimePhase, safe_mode: bool, err: Option<String>) {
         let mut st = self.status.lock().unwrap();
+        let changed = st.phase != phase;
         st.phase = phase;
         st.safe_mode = safe_mode;
         st.last_error = err;
+        if changed {
+            let event = crate::diagnostics::Event::Runtime(st.phase.clone());
+            drop(st);
+            self.logs.record(event);
+        }
     }
 
     fn record_error(&self, msg: &str) {

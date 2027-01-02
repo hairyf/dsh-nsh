@@ -1,6 +1,7 @@
 import { actionError } from "../ui/action-error";
 import { cleanup, platform, signal, Text, View } from "nsh";
 import { DownloadSource } from "./runtime-install";
+import { ExportLogs, type SaveLogs } from "./export-logs";
 import { Button as NativeButton, Switch } from "nsh/base";
 import {
   Badge,
@@ -35,7 +36,10 @@ export function environmentSummary(report: Report) {
   ].join("\n");
 }
 
-type EnvironmentProps = PageProps & { writeText?: (value: string) => Promise<string> };
+type EnvironmentProps = PageProps & {
+  writeText?: (value: string) => Promise<string>;
+  saveLogs?: SaveLogs;
+};
 
 export function EnvironmentPage(p: EnvironmentProps) {
   return (
@@ -249,6 +253,7 @@ function DeviceEnvironment(p: EnvironmentProps) {
               </Text>
             </SettingsRow>
           </If>
+          <ExportLogs store={p.store} saveLogs={p.saveLogs} report={report} />
           <If when={diagnostics()}>
             <Inset gap={12}>
               <NativeButton

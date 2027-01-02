@@ -10,6 +10,7 @@ import {
   readFileSync,
   rmSync,
   statSync,
+  writeFileSync,
 } from "node:fs";
 import { basename, join, relative } from "node:path";
 import { assertPE, copyRuntime } from "./runtime.ts";
@@ -36,6 +37,8 @@ const exe = join(temp, `DSH.NSH_${version}.${flavor === "offline" ? "Offline" : 
 const wixTools = {
   wix: "f30ef0c74e2a986126539c5780be93ac24e8136eaf723b1937b26272703ae173",
   "wixtoolset.bal.wixext": "22422b50a925477e33c2b5f78d2965a9a09c6622d17ba5aa5365b20ec662b7c8",
+  "wixtoolset.ui.wixext": "5ef2c707614b9f70b6bbadd2d4abcb4124efee215e9b16bfbc80113079a604c7",
+  "wixtoolset.util.wixext": "dda1cc1b4d3b2305b1246f167c6af6fcded5000be84b3bbff3dda4f442bf4740",
 };
 
 async function sha256(path: string): Promise<string> {
@@ -69,6 +72,11 @@ function readContents(xml: string): Contents {
     $ErrorActionPreference = 'Stop'
     $db = (New-Object -ComObject WindowsInstaller.Installer).OpenDatabase($env:MSI_PATH, 0)
     $doc = [xml](Get-Content -LiteralPath $env:WXS_PATH -Raw)
+    $manifest = [xml](Get-Content -LiteralPath (Join-Path $env:BA_PATH 'manifest.xml') -Raw)
+    $theme = [xml](Get-Content -LiteralPath (Join-Path $env:BA_PATH 'thm.xml') -Raw)
+    if (!$manifest.SelectSingleNode('//*[local-name()="MsiProperty" and @Id="INSTALLFOLDER" and @Value="[InstallFolder]"]')) { throw 'Burn does not forward the selected path to MSI' }
+    if (!$theme.SelectSingleNode('//*[local-name()="BrowseDirectoryAction" and @VariableName="InstallFolder"]')) { throw 'Missing EXE folder picker' }
+    if (!$doc.SelectSingleNode('//*[local-name()="Property" and @Id="WIXUI_INSTALLDIR" and @Value="INSTALLFOLDER"]')) { throw 'Missing MSI folder picker' }
     $files = @($doc.GetElementsByTagName('File') | ForEach-Object {
       @{id=$_.Id; parts=@($_.SelectNodes('ancestor::*[local-name()="Directory"]/@Name').Value) + $_.Name}
     })
@@ -76,7 +84,13 @@ function readContents(xml: string): Contents {
     @{platform=$db.SummaryInformation(0).Property(7); version=$doc.Wix.Package.Version; bundleVersion=$bundle; files=$files} | ConvertTo-Json -Depth 5 -Compress`;
   return JSON.parse(
     execFileSync("pwsh", ["-NoProfile", "-NonInteractive", "-Command", query], {
-      env: { ...process.env, MSI_PATH: msi, WXS_PATH: xml, BUNDLE_PATH: exe },
+      env: {
+        ...process.env,
+        MSI_PATH: msi,
+        WXS_PATH: xml,
+        BUNDLE_PATH: exe,
+        BA_PATH: join(temp, "ba"),
+      },
       encoding: "utf8",
       maxBuffer: 16 << 20,
     }),
@@ -87,7 +101,7 @@ async function verifyInstallers(target: string) {
   // Check Burn's attached MSI and its embedded cabinets without running setup.
   assertPE(target, exe);
   const chain = join(temp, "chain");
-  wix("burn", "extract", exe, "-o", chain);
+  wix("burn", "extract", exe, "-o", chain, "-oba", join(temp, "ba"));
   const attached = files(chain);
   assert.equal(attached.length, 1, "Expected one embedded MSI");
   assert.equal(await sha256(attached[0]), await sha256(msi), "Incorrect embedded MSI");
@@ -165,13 +179,32 @@ try {
     "-pdbtype",
     "none",
   ];
-  wix("build", join(templates, "app.wxs"), ...options, "-o", msi);
+  const ui = join(temp, "wixtoolset.ui.wixext/wixext5/WixToolset.UI.wixext.dll");
+  const util = join(temp, "wixtoolset.util.wixext/wixext5/WixToolset.Util.wixext.dll");
+  const license = join(temp, "license.rtf");
+  const text = readFileSync("LICENSE", "utf8")
+    .replace(/[\\{}]/g, "\\$&")
+    .replace(/\r?\n/g, "\\par\n");
+  writeFileSync(license, `{\\rtf1\\ansi ${text}}`);
+  wix(
+    "build",
+    join(templates, "app.wxs"),
+    ...options,
+    "-ext",
+    ui,
+    "-d",
+    `License=${license}`,
+    "-o",
+    msi,
+  );
   wix(
     "build",
     join(templates, "setup.wxs"),
     ...options,
     "-ext",
     bal,
+    "-ext",
+    util,
     "-d",
     `Msi=${msi}`,
     "-o",

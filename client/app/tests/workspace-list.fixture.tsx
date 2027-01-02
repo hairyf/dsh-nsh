@@ -1,4 +1,5 @@
-import { host, mount, View } from "nsh";
+import { host, mount, signal, Text, View } from "nsh";
+import { Button } from "nsh/base";
 import type { DshStore } from "../../shared/app-store";
 import { createSidebar } from "../features/sessions/sidebar-state";
 import { WorkspaceList } from "../features/sessions/workspace-list";
@@ -12,7 +13,9 @@ mount(() => {
     preview: "",
     workspaceId: i < 2 ? "project" : null,
   }));
+  const deviceScope = signal("local");
   const store = {
+    deviceScope,
     settings: () => ({ lang: "en", profile: "workspace-motion" }),
     sessions: () => sessions,
     remoteHosts: () => [],
@@ -34,6 +37,14 @@ mount(() => {
   return (
     <View style={{ flex: 1 }}>
       <WorkspaceList sidebar={sidebar} />
+      <If when={host.params.switchDevice}>
+        <Button
+          testID="switch-device"
+          onPress={() => deviceScope.update((id) => (id === "local" ? "remote" : "local"))}
+        >
+          <Text>Switch</Text>
+        </Button>
+      </If>
     </View>
   );
 });

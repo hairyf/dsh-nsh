@@ -137,9 +137,7 @@ test("trial builds sample the affected products and release candidates build eve
   assert.deepEqual(plan([".github/scripts/package-android/package.ts"]).packages, [
     "mobile-android",
   ]);
-  for (const script of ["scripts/android-proot.ts", "scripts/android-runtime.ts"]) {
-    assert.deepEqual(plan([script]).packages, ["mobile-android"]);
-  }
+  assert.deepEqual(plan(["scripts/android-proot.ts"]).packages, ["mobile-android"]);
   assert.deepEqual(plan([".github/actions/package-windows/action.yml"]).packages, [
     "standard-windows-x64",
   ]);

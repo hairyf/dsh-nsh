@@ -101,13 +101,18 @@ function Label(props: { option: () => QuestionOption }) {
 
 export function ChoiceRows(props: {
   label: string;
+  compact?: boolean;
   options: QuestionOption[];
   selected: number[];
   multi: boolean;
   disabled: boolean;
   change: (next: number[]) => void;
 }) {
-  const row = terminal ? "flex-row items-center" : "group flex-row items-center rounded-[12px] gap-3 px-3 py-2 hover:bg-muted checked:bg-muted";
+  const row = terminal
+    ? "flex-row items-center"
+    : props.compact
+      ? "group flex-row items-center rounded-lg gap-2 px-1 py-1 hover:bg-muted"
+      : "group flex-row items-center rounded-[12px] gap-3 px-3 py-2 hover:bg-muted checked:bg-muted";
   const picked = (i: number) => props.selected.includes(i);
   return <If when={props.multi} else={
     <RadioGroup axis="vertical" accessibilityLabel={props.label}>

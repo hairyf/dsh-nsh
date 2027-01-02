@@ -1,4 +1,6 @@
 import { Slot } from "../../inject/slots";
+import { EffortSlider } from "./effort-slider";
+import { modelLabel, type ModelChip } from "./model-label";
 import { registeredProviders } from "../../inject/providers";
 import { modelMenuControls, type ModelMenuPane } from "./model-menu";
 import { getActiveAppPlugins } from "../../inject/app";
@@ -16,6 +18,7 @@ import { ProviderIcon } from "../features/providers/brand";
 import { WorkspacePicker, workspaceChoices } from "./workspace-picker";
 import {
   backdrop,
+  Badge,
   buttonLabel,
   buttonLook,
   Button,
@@ -36,6 +39,8 @@ import { SettingsTrigger } from "../features/providers/controls";
 
 export type ConversationChoice = Pick<CommandItem, "id" | "label" | "keywords" | "disabled"> & {
   modelId?: string;
+  chips?: ModelChip[];
+  billing?: { provider: string; model: string; group: string };
   rootChoice?: boolean;
   provider?: string;
   providerName?: string;
@@ -219,6 +224,8 @@ function CommandPalette(p: PaletteProps) {
     return null;
   });
   const controls = modelMenuControls(s, p.close, pane.set);
+  const billingBusy = signal(false);
+  const billingError = signal("");
 
   const confirmSource = linkedSignal((): string => {
     kind();
@@ -245,8 +252,15 @@ function CommandPalette(p: PaletteProps) {
         const providers = new Map(getActiveAppPlugins(s, "app.palette").flatMap(
           (plugin) => Object.entries(plugin.palette?.modelProviders ?? {}),
         ));
+        const offers = new Map<string, readonly import("@dsh-nsh/extensions").BillingGroup[]>();
         for (const { id, source } of registeredProviders.entries(s)) {
           if (source.userDefined()) continue;
+          if (!p.pickModel && !p.defaultPicker && source.selectBillingGroup && source.enabled()) {
+            for (const entry of source.models?.() ?? []) {
+              if (entry.enabled && entry.billingGroups?.length)
+                offers.set(id + "/" + entry.id, entry.billingGroups);
+            }
+          }
           providers.set(id, {
             name: source.name,
             icon: (size) => (
@@ -260,53 +274,155 @@ function CommandPalette(p: PaletteProps) {
           });
         }
         const models = s.models();
-        const replaced = new Set(models.map((model) => providers.get(model.provider)?.replacesDefaultOf));
-        return models.filter((model) =>
-          model.id !== "default" || !replaced.has(model.provider) || model === selected,
-        ).map((model) => {
-          const brand = providers.get(model.provider);
-          const id = s.modelKey(model);
-          return {
-            id, label: model.label || model.id, modelId: model.id, provider: model.provider,
-            providerName: brand?.name, providerIcon: brand?.icon,
-            keywords: [model.provider, model.id, id, brand?.name ?? ""], checked: model === selected,
-          };
-        });
+        const replaced = new Set(
+          models.map((model) => providers.get(model.provider)?.replacesDefaultOf),
+        );
+        return models
+          .filter(
+            (model) =>
+              model.id !== "default" || !replaced.has(model.provider) || model === selected,
+          )
+          .flatMap((model) => {
+            const brand = providers.get(model.provider);
+            const key = s.modelKey(model);
+            const groups = offers.get(key);
+            const active =
+              groups && model === selected ? s.billingGroup(model.provider, model.id) : undefined;
+            return (groups ?? [undefined]).map((offer, index) => {
+              const { label, group, chips } = modelLabel(
+                model,
+                brand?.name ?? providerTitle(model.provider),
+                s.settings().lang,
+                offer,
+              );
+              const billing = offer && {
+                provider: model.provider,
+                model: model.id,
+                group: offer.group,
+              };
+              return {
+                id: billing ? JSON.stringify([model.provider, model.id, billing.group]) : key,
+                label,
+                modelId: model.id,
+                provider: model.provider,
+                providerName: brand?.name,
+                providerIcon: brand?.icon,
+                description: group,
+                chips,
+                billing,
+                keywords: [
+                  model.provider,
+                  model.id,
+                  key,
+                  brand?.name ?? "",
+                  group,
+                  ...chips.map((chip) => chip.text),
+                ],
+                checked:
+                  model === selected && (!offer || (active ? offer.group === active : index === 0)),
+              };
+            });
+          });
       }
-      case "skills":return s.skills().map(x=>({id:x.name,label:`/${x.name}`,keywords:[x.description]}));
-      case "effort":return (s.currentModel()?.efforts??[]).map(id=>({id,label:s.choiceName("effort",id),keywords:[id],checked:id===(s.activeSessionId()?current.effort:s.settings().defaultEffort)}));
-      case "lang":return [{id:"zh-CN",label:"简体中文"},{id:"en",label:"English"}];
-      case "plan":return [{id:"on",label:zh()?"开启计划模式":"Enable plan mode"},{id:"off",label:zh()?"关闭计划模式":"Disable plan mode"}];
-      case "help": case "tips": {
+      case "skills":
+        return s
+          .skills()
+          .map((x) => ({ id: x.name, label: `/${x.name}`, keywords: [x.description] }));
+      case "effort":
+        return (s.currentModel()?.efforts ?? []).map((id) => ({
+          id,
+          label: s.choiceName("effort", id),
+          keywords: [id],
+          checked: id === (s.activeSessionId() ? current.effort : s.settings().defaultEffort),
+        }));
+      case "lang":
+        return [
+          { id: "zh-CN", label: "简体中文" },
+          { id: "en", label: "English" },
+        ];
+      case "plan":
+        return [
+          { id: "on", label: zh() ? "开启计划模式" : "Enable plan mode" },
+          { id: "off", label: zh() ? "关闭计划模式" : "Disable plan mode" },
+        ];
+      case "help":
+      case "tips": {
         const shortcuts = appShortcuts(s.settings().shortcuts);
-        return SHORTCUT_SPECS.filter(x => x.scope !== "tui").map(x => ({
-          id: x.id, label: zh() ? x.labelZh : x.labelEn, shortcut: shortcuts[x.id] ?? x.defaultKey, disabled: true,
+        return SHORTCUT_SPECS.filter((x) => x.scope !== "tui").map((x) => ({
+          id: x.id,
+          label: zh() ? x.labelZh : x.labelEn,
+          shortcut: shortcuts[x.id] ?? x.defaultKey,
+          disabled: true,
         }));
       }
-      default:return [];
+      default:
+        return [];
     }
   });
-  function select(id:string, reset:()=>void){
-    const k=kind();
-    if(extension()){
-      const row=pluginRow(id);
-      if(row&&!row.disabled){reset();row.run();}
+  function select(id: string, reset: () => void) {
+    const k = kind();
+    if (extension()) {
+      const row = pluginRow(id);
+      if (row && !row.disabled) {
+        reset();
+        row.run();
+      }
       return;
     }
-    if(k==="model"){
-      if(p.defaultPicker){if(s.setDefaultModel(id))p.close();return;}
-      if(p.pickModel){p.pickModel(id);p.close();return;}
+    if (k === "model") {
+      if (p.defaultPicker) {
+        if (s.setDefaultModel(id)) p.close();
+        return;
+      }
+      if (p.pickModel) {
+        p.pickModel(id);
+        p.close();
+        return;
+      }
+      const pick = items().find((item) => item.id === id)?.billing;
+      if (pick) {
+        const generation = s.draftGeneration();
+        billingBusy.set(true);
+        billingError.set("");
+        void s
+          .selectBillingGroup(pick)
+          .then((saved) => {
+            if (saved && generation === s.draftGeneration()) p.close();
+            else
+              billingError.set(
+                zh() ? "无法切换模型，请重试。" : "Could not switch models. Try again.",
+              );
+          })
+          .catch((error) => billingError.set(String(error)))
+          .finally(() => billingBusy.set(false));
+        return;
+      }
     }
-    if(k==="migrate"){
-      if(confirmSource()!==id){confirmSource.set(id);reset();return;}
-      if(s.call("migrate/run",{source:id,dryRun:false})){s.refreshBootstrap();p.close();}
+    if (k === "migrate") {
+      if (confirmSource() !== id) {
+        confirmSource.set(id);
+        reset();
+        return;
+      }
+      if (s.call("migrate/run", { source: id, dryRun: false })) {
+        s.refreshBootstrap();
+        p.close();
+      }
       return;
     }
     p.close();
-    if(k==="skills")s.draft.set(`/${id} `);
-    else if(k)s.executeSlashCommand(`/${k} ${id}`);
+    if (k === "skills") s.draft.set(`/${id} `);
+    else if (k) s.executeSlashCommand(`/${k} ${id}`);
   }
-  const text=()=>kind()==="share"?s.sharePayload():kind()==="doctor"?s.doctorReport()?.checks.map(x=>`${x.label} · ${x.detail}`).join("\n"):null;
+  const text = () =>
+    kind() === "share"
+      ? s.sharePayload()
+      : kind() === "doctor"
+        ? s
+            .doctorReport()
+            ?.checks.map((x) => `${x.label} · ${x.detail}`)
+            .join("\n")
+        : null;
   const catalogStatus = () => {
     if (kind() !== "model") return "";
     if (s.catalogPending()) return zh() ? "正在加载模型…" : "Loading models…";
@@ -329,6 +445,9 @@ function CommandPalette(p: PaletteProps) {
       footer={() => (
         <>
           <If when={kind() === "model" && !platform.desktop && !p.pickModel && !p.defaultPicker}>
+            <If when={!pane()}>
+              <EffortSlider store={s} />
+            </If>
             <If
               when={!!pane()}
               else={
@@ -355,7 +474,8 @@ function CommandPalette(p: PaletteProps) {
           </If>
         </>
       )}
-      status={catalogStatus()}
+      busy={billingBusy()}
+      status={billingError() || catalogStatus()}
       empty={extension()?.loading(s)}
       loading={kind() === "model" && s.catalogPending()}
       retryID="model-catalog-retry"
@@ -433,51 +553,94 @@ export function PaletteDialog(p: PaletteDialogProps) {
   const groupId=linkedSignal(():string=>{kind();return "";});
   const groupQuery=linkedSignal(():string=>{kind();return "";});
   const rootChoice = (row: PaletteRow) => row.id === "" || row.rootChoice;
-  const groups=computed(()=>modelGroups(p.rows.filter(row => !rootChoice(row)).map(row => ({...row, provider: row.provider || (zh()?"其他":"Other")})),mode()));
-  const group=computed(()=>kind()==="model" ? groups().get(groupId()) : undefined);
+  const groups = computed(() =>
+    modelGroups(
+      p.rows
+        .filter((row) => !rootChoice(row))
+        .map((row) => ({ ...row, provider: row.provider || (zh() ? "其他" : "Other") })),
+      mode(),
+    ),
+  );
+  const group = computed(() => (kind() === "model" ? groups().get(groupId()) : undefined));
   // Empty wire values mean “inherit”. Keep them selectable at the root, not
   // in a fictitious model/provider group, and give Command a nonempty key.
   const resetKey = "choice:inherit";
-  const key = (id: string) => id === "" ? resetKey : "choice:" + id + ":value";
-  const visibleRows = computed(() => kind() !== "model" ? p.rows : group()?.models ?? p.rows.filter(rootChoice));
-  const byKey = computed(() => new Map(visibleRows().map(row => [key(row.id), row])));
+  const key = (id: string) => (id === "" ? resetKey : "choice:" + id + ":value");
+  const visibleRows = computed(() =>
+    kind() !== "model" ? p.rows : (group()?.models ?? p.rows.filter(rootChoice)),
+  );
+  const byKey = computed(() => new Map(visibleRows().map((row) => [key(row.id), row])));
   const row = (id: string) => byKey().get(id);
-  const brand=(id:string,label:string,size:number)=>{
+  const brand = (id: string, label: string, size: number) => {
     const item = groups().get(id)?.models[0] ?? row(id);
-    if (mode() === "provider" && groups().has(id) && item?.providerIcon) return item.providerIcon(size);
+    if (mode() === "provider" && groups().has(id) && item?.providerIcon)
+      return item.providerIcon(size);
     const provider = item?.provider ?? label;
-    return <ProviderIcon id={provider} name={label} model={label} size={size} fallback={item?.providerIcon} />;
+    return (
+      <ProviderIcon
+        id={provider}
+        name={label}
+        model={label}
+        size={size}
+        fallback={item?.providerIcon}
+      />
+    );
   };
-  const modelNotes=computed(()=>{
-    const notes=new Map<string,string>();
-    const current=group();
-    if(!current) {
-      for(const g of groups().values())notes.set(g.id,String(g.models.length));
+  const modelNotes = computed(() => {
+    const notes = new Map<string, string>();
+    const current = group();
+    if (!current) {
+      for (const g of groups().values()) notes.set(g.id, String(g.models.length));
     } else {
-      const labels=new Set<string>();
-      for(const m of current.models){
-        const label=m.label || m.id;
-        const token=JSON.stringify([label,m.provider]);
-        const note=mode()==="model" ? m.providerName || providerTitle(m.provider) : "";
-        const prior=labels.has(token);
-        notes.set(key(m.id),prior ? [note,m.modelId ?? m.id].filter(Boolean).join(" · ") : note);
+      const labels = new Set<string>();
+      for (const m of current.models) {
+        const label = m.label || m.id;
+        const token = JSON.stringify([label, m.provider]);
+        const note = mode() === "model" ? m.providerName || providerTitle(m.provider) : "";
+        const prior = labels.has(token);
+        notes.set(
+          key(m.id),
+          prior && !m.description && !m.chips?.length
+            ? [note, m.modelId ?? m.id].filter(Boolean).join(" · ")
+            : note,
+        );
         labels.add(token);
       }
     }
     return notes;
   });
-  const back=()=>{if(p.busy)return;groupId.set("");query.set(groupQuery());};
-  const cancel=()=>{if(p.busy)return;if(group())back();else p.close();};
-  modalEscape(()=>!!kind(),cancel,true);
-  const changeMode=(next:GroupMode)=>{
-    if(p.busy || mode()===next)return;
-    mode.set(next); groupId.set(""); groupQuery.set(""); query.set("");
+  const back = () => {
+    if (p.busy) return;
+    groupId.set("");
+    query.set(groupQuery());
   };
-  const modes:GroupMode[]=["model","provider"];
-  const modeLabel=(key:GroupMode)=>key==="model"?(zh()?"模型":"Model"):(zh()?"提供商":"Provider");
+  const cancel = () => {
+    if (p.busy) return;
+    if (group()) back();
+    else p.close();
+  };
+  modalEscape(() => !!kind(), cancel, true);
+  const changeMode = (next: GroupMode) => {
+    if (p.busy || mode() === next) return;
+    mode.set(next);
+    groupId.set("");
+    groupQuery.set("");
+    query.set("");
+  };
+  const modes: GroupMode[] = ["model", "provider"];
+  const modeLabel = (key: GroupMode) =>
+    key === "model" ? (zh() ? "模型" : "Model") : zh() ? "提供商" : "Provider";
   const items = computed<CommandItem[]>(() => {
-    const list: CommandItem[] = visibleRows().map(({id, label, checked, keywords, shortcut, disabled}) =>
-      ({id: key(id), label, checked, keywords, shortcut, disabled: p.disabled || p.busy || disabled}));
+    const list: CommandItem[] = visibleRows().map(
+      ({ id, label, checked, keywords, shortcut, disabled }) => ({
+        id: key(id),
+        label,
+        checked,
+        keywords,
+        shortcut,
+        disabled: p.disabled || p.busy || disabled,
+      }),
+    );
     if (kind() === "model" && !group()) {
       for (const g of groups().values()) list.push({
         id: g.id, label: g.label, checked: g.models.some(m => m.checked), disabled: p.disabled || p.busy,
@@ -590,10 +753,34 @@ export function PaletteDialog(p: PaletteDialogProps) {
                       <CommandRow
                         entry={entry}
                         drillDown={!group()}
-                        note={row(entry.id)?.note ?? modelNotes().get(entry.id)}
-                        detail={row(entry.id)?.description}
+                        note={
+                          row(entry.id)?.chips?.length
+                            ? undefined
+                            : (row(entry.id)?.note ?? modelNotes().get(entry.id))
+                        }
+                        detail={[
+                          row(entry.id)?.chips?.length ? modelNotes().get(entry.id) : "",
+                          row(entry.id)?.description,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
                       />
                     </View>
+                    <If when={!!row(entry.id)?.chips?.length}>
+                      <View class="flex-row gap-1 pr-2 items-center" style={{ maxWidth: "52%" }}>
+                        <Each of={row(entry.id)?.chips ?? []}>
+                          {(chip) => (
+                            <View style={{ flexShrink: 1, minWidth: 0 }}>
+                              <Badge
+                                label={chip().text}
+                                tone={chip().tone}
+                                outline={chip().kind === "rate"}
+                              />
+                            </View>
+                          )}
+                        </Each>
+                      </View>
+                    </If>
                   </View>
                 )
               }

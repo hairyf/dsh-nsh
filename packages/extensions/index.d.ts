@@ -217,6 +217,14 @@ export interface ProviderRegistration {
   configured?(): boolean | undefined;
   capabilities?: readonly ProviderCapability[];
   models?(): readonly ProviderModelOption[];
+  /** Read the confirmed group for the current session from the provider's reactive state. */
+  currentBillingGroup?(selection: { sessionId: string; model: string }): string | undefined;
+  /** Use a bare model ID. A null session is a draft, replayed with its ID before first send. */
+  selectBillingGroup?(selection: {
+    sessionId: string | null;
+    model: string;
+    group: string;
+  }): Promise<void>;
   /** Map a cached Host route to its directory ID and fallback capability. */
   resolveModel?(routeId: string): Pick<ProviderModelOption, "id" | "capability"> | undefined;
   saveModels?(models: readonly ProviderModelOption[]): void | Promise<void>;
@@ -225,9 +233,14 @@ export interface ProviderRegistration {
   modelsError?(): string | undefined;
 }
 export interface ProviderModelOption extends Omit<ProviderModelInfo, "provider"> {
+  billingGroups?: readonly BillingGroup[];
   contextWindow?: number;
   maxTokens?: number;
   input?: readonly string[];
+}
+export interface BillingGroup {
+  group: string;
+  ratio?: string | number;
 }
 export interface ProviderModelInfo {
   /** Display a directory entry without offering edits or an enable switch. */

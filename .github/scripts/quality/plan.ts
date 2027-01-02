@@ -144,7 +144,7 @@ export function plan(paths?: string[], release = false) {
       builds.add("mobile-ios");
       continue;
     }
-    if (/^scripts\/android-(proot|runtime)\.ts$/.test(path)) {
+    if (path === "scripts/android-proot.ts") {
       app = true;
       hosts.add("app-android");
       builds.add("mobile-android");

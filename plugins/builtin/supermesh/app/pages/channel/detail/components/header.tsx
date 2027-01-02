@@ -74,15 +74,17 @@ export function DetailHeader(props: {
 
   return (
     <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 12 }}>
-      <View style={{
-        width: 44,
-        height: 44,
-        borderRadius: 12,
-        backgroundColor: colors.well,
-        alignItems: "center",
-        justifyContent: "center",
-        flexShrink: 0,
-      }}>
+      <View
+        style={{
+          width: 44,
+          height: 44,
+          borderRadius: 12,
+          backgroundColor: colors.raised,
+          alignItems: "center",
+          justifyContent: "center",
+          flexShrink: 0,
+        }}
+      >
         {renderIcon()}
       </View>
       <View style={{ gap: 2, minWidth: 0 }}>
