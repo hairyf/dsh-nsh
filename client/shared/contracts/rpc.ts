@@ -437,11 +437,11 @@ export interface RpcMap extends ProviderAuthRpc, AccountRpc, GatewayRpcMap, Remo
   "remote/probe": [ById, Ok & { hasDsh: boolean; fingerprint: string | null; detail: string }];
   "remote/computers": [NoParams, PairedComputer[]];
   "remote/pairComputer": [
-    { link: string; deviceName?: string },
+    { link: string; deviceName?: string; relayToken?: string },
     { computer: PairedComputer; status: RuntimeStatus },
   ];
   "remote/connectComputer": [
-    { id: string; deviceName?: string },
+    { id: string; deviceName?: string; relayUrl?: string; relayToken?: string },
     { computer: PairedComputer; status: RuntimeStatus },
   ];
   "remote/accountConnect": [

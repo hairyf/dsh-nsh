@@ -237,7 +237,7 @@ mount(() => {
             scenario() === "approval" || scenario() === "connect" || scenario() === "delete"
               ? async (row) => {
                   if (scenario() === "approval") {
-                    if (row.deviceId === "other") return "gateway/version";
+                    if (row.deviceId === "other") return "gateway/link-unavailable";
                     await new Promise<void>((resolve) => setTimeout(resolve, 500));
                     if (!requested) {
                       requested = true;

@@ -43,7 +43,11 @@ mount(() => {
     busy: () => false,
     canReturnToApp: () => false,
     returnToApp: () => false,
-    async pairComputer(link: string) {
+    async pairComputer(link: string, relayToken?: string) {
+      if (new URL(link).searchParams.has("r")) {
+        if (relayToken !== "accepted") return { ok: false, error: "gateway/relay-auth" };
+        pairedComputers.set([{ ...paired, addresses: [] }]);
+      }
       // Native transport failures may echo a secret. Onboarding must never display them verbatim.
       return {
         ok: false,

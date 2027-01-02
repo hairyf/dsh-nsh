@@ -421,7 +421,6 @@ test("classic desktop: only the title appears during work, approval, startup, di
   await app.waitFor("id:app-nav-devices >> text:Connected");
   for (const width of [1280, 720, 500]) {
     await app.setViewport(width, 800);
-    if (width === 500) await app.press("id:workspace-close");
     const keys = width === 1280 ? [overview, collapse] : [overview];
     aligned(app, width === 1280 ? 20 : 12, ...keys);
     await exerciseWork(app);
@@ -429,6 +428,11 @@ test("classic desktop: only the title appears during work, approval, startup, di
     if (width === 1280) await app.waitFor("id:app-nav-devices >> text:Disconnected");
     singleLine(app);
     await app.press("text:Toggle link");
+    if (width === 1280) {
+      await app.waitFor("id:app-nav-devices >> text:Connected");
+      await app.press(collapse);
+      await app.waitFor(expand);
+    }
   }
   for (const action of ["Start", "Start", "Sync", "Sync", "Fail sync"]) {
     await app.press(`text:${action}`);

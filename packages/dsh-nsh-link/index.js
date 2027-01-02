@@ -5,14 +5,12 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import QRCode from 'qrcode';
 import { resolveDshTarget, startDeviceStatusServer } from './lib/dsh-target.js';
+import { registerRemote, serveRemote } from './lib/remote.js';
 import { Gateway, GatewayError } from './lib/gateway.js';
 import { buildTunnelPairingLink, TunnelManager } from './lib/tunnel.js';
 
 export const name = 'dsh-nsh-link';
-export const inject = {
-  required: ['webServer'],
-  optional: ['connection'],
-};
+export const inject = ['webServer'];
 
 const ROUTE_PREFIX = '/dsh-nsh-link';
 const VERSION = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version;
@@ -70,7 +68,7 @@ function readSettings(file) {
   try {
     return JSON.parse(readFileSync(file, 'utf8'));
   } catch {
-    return { enabled: false };
+    return {};
   }
 }
 
@@ -87,12 +85,19 @@ export function createLinkController({ ctx, dataRoot, loadIroh, listen, logger }
   let settings = readSettings(settingsFile);
 
   let gateway = null;
-  let tunnel = null;
+  const tunnels = new Map();
+  let selected = 'iroh';
+  let starting = null;
   let statusServer = null;
   const agentsToken = randomBytes(24).toString('base64url');
 
   async function ensureStarted() {
     if (gateway) return gateway;
+    if (!starting) starting = start().finally(() => { starting = null; });
+    return starting;
+  }
+
+  async function start() {
     if (!statusServer) {
       statusServer = await startDeviceStatusServer({ token: agentsToken, version: VERSION });
     }
@@ -104,12 +109,15 @@ export function createLinkController({ ctx, dataRoot, loadIroh, listen, logger }
       listen,
       logger,
     });
-    tunnel = new TunnelManager({
-      dataRoot: root,
-      onStream: (socket) => gateway?.acceptTunnel(socket),
-      loadIroh,
-      logger,
-    });
+    for (const mode of ['iroh', 'quick', 'custom']) {
+      tunnels.set(mode, new TunnelManager({
+        mode,
+        dataRoot: root,
+        onStream: (socket) => gateway?.acceptTunnel(socket),
+        loadIroh,
+        logger,
+      }));
+    }
     if (!settings.enabled) {
       settings = { ...settings, enabled: true };
       writeSettings(settingsFile, settings);
@@ -118,25 +126,19 @@ export function createLinkController({ ctx, dataRoot, loadIroh, listen, logger }
   }
 
   async function stopAll({ persistDisabled = false } = {}) {
-    if (tunnel) {
-      const current = tunnel;
-      tunnel = null;
-      await current.stop().catch(() => {});
-    }
-    if (gateway) {
-      const current = gateway;
-      gateway = null;
-      current.close();
-    }
-    if (statusServer) {
-      const current = statusServer;
-      statusServer = null;
-      await current.close().catch(() => {});
-    }
+    if (starting) await starting.catch(() => {});
+    const managers = [...tunnels.values()];
+    const server = statusServer;
+    statusServer = null;
+    tunnels.clear();
+    selected = 'iroh';
+    gateway?.close();
+    gateway = null;
     if (persistDisabled) {
       settings = { ...settings, enabled: false };
       writeSettings(settingsFile, settings);
     }
+    await Promise.allSettled([server?.close(), ...managers.map((manager) => manager.stop())]);
   }
 
   function snapshot() {
@@ -157,12 +159,12 @@ export function createLinkController({ ctx, dataRoot, loadIroh, listen, logger }
           customUrl: null,
           localAddress: null,
         },
+        tunnels: {},
         tunnelPairing: null,
       };
     }
 
     const gw = gateway.state();
-    const tun = tunnel.state();
     let pairing = null;
     if (gw.pairing?.link && gw.pairing.expires > Date.now()) {
       pairing = {
@@ -172,14 +174,15 @@ export function createLinkController({ ctx, dataRoot, loadIroh, listen, logger }
       };
     }
 
-    let tunnelPairing = null;
-    if (pairing && tun.status === 'ready' && tun.url) {
-      const tLink = buildTunnelPairingLink(pairing.link, tun.url, tunnel.irohHints());
-      tunnelPairing = {
-        link: tLink,
-        expires: pairing.expires,
-        qrRows: encodeQrRows(tLink),
-      };
+    const routes = {};
+    for (const [mode, manager] of tunnels) {
+      const route = manager.state();
+      route.pairing = null;
+      if (pairing && route.status === 'ready' && route.url) {
+        const link = buildTunnelPairingLink(pairing.link, route.url, manager.irohHints());
+        route.pairing = { link, expires: pairing.expires, qrRows: encodeQrRows(link) };
+      }
+      routes[mode] = route;
     }
 
     return {
@@ -205,8 +208,10 @@ export function createLinkController({ ctx, dataRoot, loadIroh, listen, logger }
         })),
       },
       pairing,
-      tunnel: tun,
-      tunnelPairing,
+      tunnels: routes,
+      // Older clients consume the last addressed channel and a separate QR.
+      tunnel: { ...routes[selected], customUrl: routes.custom.customUrl },
+      tunnelPairing: routes[selected].pairing,
     };
   }
 
@@ -251,15 +256,31 @@ export function createLinkController({ ctx, dataRoot, loadIroh, listen, logger }
       case 'revoke':
         gw.setSession(body.id, null);
         return snapshot();
-      case 'tunnel':
-        await tunnel.configure({ mode: body.mode, url: body.url });
-        if (body.mode !== 'stop' && !gw.state().pairing) {
-          await gw.pair(false);
+      case 'tunnel': {
+        const stopping = body.mode === 'stop';
+        const target = body.target === undefined ? selected : body.target;
+        const mode = stopping ? target : body.mode;
+        const manager = tunnels.get(mode);
+        if (!manager || (!stopping && body.target !== undefined)) {
+          throw new GatewayError('bad-request', 'unknown tunnel');
         }
+        selected = mode;
+        await manager.configure({ mode: body.mode, url: body.url });
+        if (!stopping && gw === gateway && !gw.state().pairing) await gw.pair(false);
         return snapshot();
+      }
       default:
         throw new GatewayError('bad-request', 'unknown action');
     }
+  }
+
+  async function acceptRemote(stream, peerDeviceId) {
+    if (settings.enabled === false || typeof peerDeviceId !== 'string' || !peerDeviceId.trim()) {
+      stream.close();
+      return;
+    }
+    const gw = await ensureStarted();
+    return serveRemote(stream, gw, peerDeviceId);
   }
 
   async function init() {
@@ -272,6 +293,10 @@ export function createLinkController({ ctx, dataRoot, loadIroh, listen, logger }
     init,
     snapshot,
     handleAction,
+    acceptRemote,
+    clearRemoteAccess() {
+      gateway?.clearRemoteAccess();
+    },
     stopAll,
   };
 }
@@ -288,6 +313,8 @@ export function apply(ctx, config = {}) {
   controller.init().catch((error) => {
     ctx.logger?.('dsh-nsh-link')?.warn?.(`failed to auto-start gateway: ${error?.message ?? error}`);
   });
+
+  ctx.inject(['dsHarnessRemote'], (scope) => registerRemote(scope, controller));
 
   const disposeRoute = ctx.webServer.register({
     kind: 'prefix',

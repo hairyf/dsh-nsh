@@ -12,7 +12,7 @@ import { mutate, Remove } from "../layout";
 import { LocalInstall } from "../local-install";
 import { RemoteAccountCard } from "../remote-account";
 import { ConnectionLayout } from "./connection-layout";
-import { LanForm, PairForm } from "./connection-forms";
+import { LanForm, PairForm, RelayTokenDialog } from "./connection-forms";
 import { lanEndpoint } from "./lan";
 import { Caption, DeviceAction, DeviceDialog, DeviceGlyph, Heading, pane, Pill } from "./parts";
 import { HostEditor, SshHostsCard } from "./ssh-hosts";
@@ -263,6 +263,9 @@ export function MobileDevices(p: MobileDeviceProps) {
             />
           </If>
         </If>
+        <If when={actions.relayAuth()}>
+          <RelayTokenDialog actions={actions} />
+        </If>
       </ConnectionLayout>
     );
   }
@@ -303,6 +306,9 @@ export function MobileDevices(p: MobileDeviceProps) {
       >
         <View style={{ gap: 14 }}>
           <ManagementPairForm actions={actions} />
+          <If when={actions.relayAuth()}>
+            <RelayTokenDialog actions={actions} />
+          </If>
           <If when={!!hint()}>
             <Caption text={hint()} />
           </If>

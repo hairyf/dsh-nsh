@@ -18,11 +18,12 @@ fn private_v4(ip: Ipv4Addr) -> bool {
 
 // Match normalizeRelayUrl in agent-host/lib/gateway/relay.js. Never put a relay
 // credential in the URI: it belongs only in the separate token field of a POST.
-fn valid_relay(text: &str) -> bool {
+pub(super) fn valid_relay(text: &str) -> bool {
     let Ok(url) = Url::parse(text) else {
         return false;
     };
     if text.chars().any(char::is_control)
+        || text.contains('\\')
         || text.split_once("://").is_none_or(|(_, rest)| {
             rest.split(['/', '?', '#'])
                 .next()

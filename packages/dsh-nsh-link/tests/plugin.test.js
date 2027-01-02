@@ -3,13 +3,15 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Readable } from 'node:stream';
+import { Readable, duplexPair } from 'node:stream';
 import { test } from 'node:test';
 import vm from 'node:vm';
 import QRCode from 'qrcode';
-import { apply, createLinkController, encodeQrRows } from '../index.js';
+import { apply, createLinkController, encodeQrRows, inject } from '../index.js';
 import { resolveDshTarget } from '../lib/dsh-target.js';
 import { customTunnelUrl } from '../lib/tunnel.js';
+import { dialGateway } from '../lib/gateway.js';
+import { generateKey } from '../lib/noise.js';
 
 const pkgRoot = new URL('../', import.meta.url);
 const repoRoot = new URL('../../../', import.meta.url);
@@ -60,6 +62,7 @@ test('package.json and cordis.patch.yml match DSH >=0.4.0-rc.1 plugin contract',
   assert.ok(pkg.dependencies['@number0/iroh'], '@number0/iroh must be in dependencies');
   assert.equal(pkg.devDependencies?.['@number0/iroh'], undefined);
   assert.equal(pkg.dsh?.bundle?.patch, './cordis.patch.yml');
+  assert.deepEqual(inject, ['webServer']);
   assert.equal(pkg.dsh?.client?.platform, 'web');
   assert.ok(Array.isArray(pkg.dsh?.client?.inject));
   assert.ok(pkg.dsh.client.inject.includes('@deepseek-ai/dsh-client-ui-primitives'));
@@ -121,6 +124,20 @@ test('host plugin route lifecycle: start, dnsh:// QR, iroh, custom tunnel, auth,
   });
 
   const ctx = {
+    inject(services, activate) {
+      assert.deepEqual(services, ['dsHarnessRemote']);
+      const scope = {
+        on() {},
+        dsHarnessRemote: {
+          registerPluginStream(owner, endpoint, handler) {
+            assert.equal(owner, scope);
+            assert.equal(endpoint, 'dsh-nsh-link/gateway');
+            assert.equal(typeof handler, 'function');
+          },
+        },
+      };
+      activate(scope);
+    },
     webServer: {
       getOrigin: () => new URL('http://127.0.0.1:41234'),
       register(route) {
@@ -203,7 +220,10 @@ test('host plugin route lifecycle: start, dnsh:// QR, iroh, custom tunnel, auth,
     );
     const customOut = customRes.result();
     assert.equal(customOut.status, 200);
-    assert.equal(irohClosed, true);
+    assert.equal(irohClosed, false);
+    assert.equal(customOut.body.tunnels.iroh.status, 'ready');
+    assert.equal(customOut.body.tunnels.iroh.pairing.link, irohOut.body.tunnelPairing.link);
+    assert.equal(customOut.body.tunnels.custom.pairing.link, customOut.body.tunnelPairing.link);
     assert.equal(customOut.body.tunnel.status, 'ready');
     assert.equal(new URL(customOut.body.tunnelPairing.link).searchParams.has('i'), false);
     assert.equal(customOut.body.tunnel.url, 'wss://pair.example.com/');
@@ -222,12 +242,84 @@ test('host plugin route lifecycle: start, dnsh:// QR, iroh, custom tunnel, auth,
     );
     assert.equal(badCustomRes.result().status, 400);
 
+    const stopped = mockRes();
+    await registered.handler(
+      mockReq('POST', '/dsh-nsh-link/action', { action: 'tunnel', mode: 'stop', target: 'iroh' }),
+      stopped,
+      ownerPeer,
+    );
+    assert.equal(irohClosed, true);
+    assert.equal(stopped.result().body.tunnels.iroh.status, 'off');
+    assert.equal(stopped.result().body.tunnels.custom.status, 'ready');
+
     // Dispose cleans up route & servers
     for (const fn of disposeCallbacks) fn();
     assert.equal(disposedRoute, true);
   } finally {
     rmSync(dataRoot, { recursive: true, force: true });
   }
+});
+
+test('DSH Remote streams bind account peers to individual session grants without consuming a QR', async (t) => {
+  const dataRoot = mkdtempSync(join(tmpdir(), 'dsh-nsh-link-remote-'));
+  const controller = createLinkController({
+    dataRoot,
+    ctx: { webServer: { origin: 'http://127.0.0.1:41234', token: 'fixture' } },
+    listen: { host: '127.0.0.1', port: 0, discoveryPort: null },
+  });
+  t.after(async () => {
+    await controller.stopAll();
+    rmSync(dataRoot, { recursive: true, force: true });
+  });
+
+  const identity = generateKey();
+  async function connect(peer, key = identity) {
+    const [socket, remote] = duplexPair();
+    const abort = new AbortController();
+    const reader = remote[Symbol.asyncIterator]();
+    const closed = controller.acceptRemote({
+      signal: abort.signal,
+      read: async () => (await reader.next()).value ?? null,
+      write: async (bytes) => { remote.write(bytes); },
+      close: () => remote.destroy(),
+    }, peer);
+    const header = await new Promise((resolve) => socket.once('data', resolve));
+    assert.equal(header.readUInt16BE(0), header.length - 2);
+    const hello = JSON.parse(header.subarray(2));
+    assert.deepEqual(Object.keys(hello).sort(), ['key', 'v']);
+    assert.equal(hello.v, 1);
+    try {
+      const { reply } = await dialGateway({ socket, hostKey: Buffer.from(hello.key, 'base64url'), identity: key });
+      return reply;
+    } finally {
+      abort.abort();
+      await closed;
+      socket.destroy();
+    }
+  }
+
+  const start = await controller.handleAction({ action: 'start' });
+  assert.equal((await connect('phone')).sessionApprovalRequired, true);
+  const snapshot = controller.snapshot();
+  assert.equal(snapshot.pairing.link, start.pairing.link);
+  const id = snapshot.gateway.devices[0].id;
+  await controller.handleAction({ action: 'approve', id });
+  assert.equal((await connect('phone')).sessionToken, 'fixture');
+  assert.equal((await connect('tablet')).sessionApprovalRequired, true);
+  await assert.rejects(connect('phone', generateKey()), { code: 'unknown' });
+  controller.clearRemoteAccess();
+  assert.equal((await connect('phone')).sessionApprovalRequired, true);
+  await controller.handleAction({ action: 'approve', id });
+  await controller.handleAction({ action: 'revoke', id });
+  assert.equal((await connect('phone')).sessionApprovalRequired, true);
+  await controller.handleAction({ action: 'approve', id });
+  await controller.handleAction({ action: 'stop' });
+  let refused = false;
+  await controller.acceptRemote({ close: () => { refused = true; } }, 'phone');
+  assert.equal(refused, true);
+  assert.equal(controller.snapshot().enabled, false);
+  await controller.handleAction({ action: 'start' });
+  assert.equal((await connect('phone')).sessionApprovalRequired, true);
 });
 
 test('client.js registers sidebar.footer.action (phone icon) and main panel via __ModuleLoader__', () => {
@@ -329,9 +421,9 @@ test('client.js registers sidebar.footer.action (phone icon) and main panel via 
   buttonNode.props.onClick();
   assert.deepEqual(selectedPanels, ['dsh-nsh-link']);
 
-  // Render main DevicesPage in enabled state and verify official SegmentedTabs is invoked
+  // The four tabs must be accessible even before LAN pairing starts.
   stateIdx = 0;
-  stateValues = [{ enabled: true, gateway: { name: 'Desk', devices: [], relay: { status: 'off' } }, pairing: null, tunnel: { mode: 'iroh', status: 'off' } }];
+  stateValues = [{ enabled: false }];
   function walk(node) {
     if (!node || typeof node !== 'object') return;
     if (Array.isArray(node)) { node.forEach(walk); return; }

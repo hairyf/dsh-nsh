@@ -537,6 +537,12 @@ export class Gateway extends EventEmitter {
     this.#changedSoon();
   }
 
+  clearRemoteAccess() {
+    for (const id of this.#sessions.keys()) {
+      if (id.startsWith('remote-')) this.setSession(id, null);
+    }
+  }
+
   clearSessions() {
     for (const id of [...this.#sessions.keys()]) this.setSession(id, null);
   }
@@ -570,9 +576,13 @@ export class Gateway extends EventEmitter {
     this.#accept(socket, { path: 'tunnel' });
   }
 
-  #accept(socket, { path = 'lan' } = {}) {
+  acceptRemote(socket, peerDeviceId) {
+    this.#accept(socket, { path: 'remote', peerDeviceId });
+  }
+
+  #accept(socket, { path = 'lan', peerDeviceId } = {}) {
     socket.on('error', () => {});
-    if (this.#pending.size >= this.maxPending) return void socket.destroy();
+    if (this.#closed || this.#pending.size >= this.maxPending) return void socket.destroy();
     this.#pending.add(socket);
     socket.once('close', () => { clearTimeout(timer); this.#pending.delete(socket); });
     // Until the first message that decrypts: a stranger that keeps its side open is dropped too.
@@ -584,7 +594,7 @@ export class Gateway extends EventEmitter {
       let hello;
       try { hello = JSON.parse(session.readHandshake(message)); } catch { return socket.destroy(); }
       if (!hello || typeof hello !== 'object') return socket.destroy();
-      const reply = this.#admit(session.remoteStatic, hello);
+      const reply = this.#admit(session.remoteStatic, hello, peerDeviceId);
       const deflate = !!reply.device && hello.acceptData === 'deflate-raw';
       if (deflate) reply.body.sendData = 'deflate-raw';
       const sealed = frame(session.writeHandshake(Buffer.from(JSON.stringify(reply.body))));
@@ -607,17 +617,26 @@ export class Gateway extends EventEmitter {
   }
 
   /** Who this is: a known device, or one that holds the pairing secret; otherwise why not. */
-  #admit(publicKey, hello) {
+  #admit(publicKey, hello, peerDeviceId) {
     if (hello.v !== 1) return { body: { v: 1, error: 'version' } };
-    const id = fingerprint(publicKey);
+    // Only the authenticated plugin stream supplies a peer id. Scope grants to
+    // both that account device and its Noise key, separately from LAN trust.
+    const id = peerDeviceId ? 'remote-' + fingerprint(Buffer.from(peerDeviceId)) : fingerprint(publicKey);
     let device = this.#devices.get(id);
     if (device && device.publicKey !== publicKey.toString('base64url')) return { body: { v: 1, error: 'unknown' } };
     // A known device that pairs again (two computers joining each other) uses the secret up too.
-    const paired = hello.pair !== undefined && this.#takeSecret(hello.pair);
+    const paired = Boolean(peerDeviceId) || (hello.pair !== undefined && this.#takeSecret(hello.pair));
     if (!device) {
-      if (hello.pair === undefined) return { body: { v: 1, error: 'unknown' } };
+      if (!peerDeviceId && hello.pair === undefined) return { body: { v: 1, error: 'unknown' } };
       if (!paired) return { body: { v: 1, error: 'expired' } };
-      device = { id, publicKey: publicKey.toString('base64url'), name: text(hello.name, 64) || 'device', platform: text(hello.platform, 32), kind: hello.kind === 'computer' ? 'computer' : 'app', lastSeen: Date.now() };
+      device = {
+        id,
+        publicKey: publicKey.toString('base64url'),
+        name: text(hello.name, 64) || 'device',
+        platform: text(hello.platform, 32),
+        kind: !peerDeviceId && hello.kind === 'computer' ? 'computer' : 'app',
+        lastSeen: Date.now(),
+      };
       this.#add(device);
     }
     const body = { v: 1, name: this.name, id: this.id, platform: process.platform, version: this.version, token: this.token() };
@@ -846,6 +865,7 @@ export class Gateway extends EventEmitter {
   close() {
     this.#closed = true;
     clearTimeout(this.#pairTimer);
+    for (const socket of this.#pending) socket.destroy();
     for (const { timer } of this.#dials.values()) clearTimeout(timer);
     for (const { wire } of this.#connections.values()) wire.close('closing');
     // A watcher left open would keep the host's HTTP server from closing.

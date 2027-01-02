@@ -16,6 +16,52 @@ import { Caption, DeviceDialog, Heading } from "./parts";
 
 type FormProps = { actions: ConnectionActions };
 
+export function RelayTokenDialog(p: FormProps) {
+  const { t, relayAuth, busy } = p.actions;
+  const token = signal("");
+  const close = () => {
+    token.set("");
+    relayAuth.set(null);
+  };
+  const submit = () => {
+    const value = token().trim();
+    if (!value || busy()) return;
+    const request = relayAuth();
+    close();
+    request?.retry(value);
+  };
+  return (
+    <DeviceDialog title={t("中继访问令牌", "Relay token")} close={close}>
+      <Caption text={relayAuth()?.url ?? ""} />
+      <Input
+        {...inputLook()}
+        testID="mobile-relay-token"
+        autoFocus
+        masked
+        autoCorrect={false}
+        autoCapitalize="none"
+        value={token()}
+        placeholder={t("输入中继访问令牌", "Enter the relay token")}
+        onChange={({ value }) => token.set(value)}
+        onSubmit={submit}
+      />
+      <If when={relayAuth()?.rejected && !token()}>
+        <Caption error text={t("中继访问令牌无效，请重试。", "Relay token rejected. Try again.")} />
+      </If>
+      <View style={{ flexDirection: "row", gap: 8 }}>
+        <Button flex={1} variant="secondary" label={t("取消", "Cancel")} onPress={close} />
+        <Button
+          flex={1}
+          testID="mobile-relay-submit"
+          label={t("连接", "Connect")}
+          disabled={!token().trim() || busy()}
+          onPress={submit}
+        />
+      </View>
+    </DeviceDialog>
+  );
+}
+
 function AddressOrLink(p: FormProps & { lan?: boolean }) {
   const { t, busy, address, addressError, pairDraft, linkError, hint, continueLan, submit } =
     p.actions;

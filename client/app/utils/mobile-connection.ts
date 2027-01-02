@@ -134,16 +134,23 @@ export function createMobileConnection(
     forcingOnboarding.set(false);
   }
 
-  async function pairComputer(link: string): Promise<{ ok: true; computer: PairedComputer } | { ok: false; error: string }> {
+  async function pairComputer(
+    link: string,
+    relayToken?: string,
+  ): Promise<{ ok: true; computer: PairedComputer } | { ok: false; error: string }> {
     if (disposed || busy() || pendingLocal()) return { ok: false, error: "Connection in progress" };
     const origin = store.deviceScope();
     busy.set(true);
     lastError.set("");
     try {
-      const res = await store.requestAsync<{ computer: PairedComputer; status: RuntimeStatus }>("remote/pairComputer", {
-        link: link.trim(),
-        deviceName: platform.os === "android" ? "Android (dsh-nsh)" : "Mobile (dsh-nsh)",
-      });
+      const res = await store.requestAsync<{ computer: PairedComputer; status: RuntimeStatus }>(
+        "remote/pairComputer",
+        {
+          link: link.trim(),
+          ...(relayToken ? { relayToken } : {}),
+          deviceName: platform.os === "android" ? "Android (dsh-nsh)" : "Mobile (dsh-nsh)",
+        },
+      );
       const expectedKey = new URL(link.trim()).searchParams.get("k");
       if (disposed || store.deviceScope() !== origin || !expectedKey || res.computer.publicKey !== expectedKey) throw new Error("Unexpected remote computer");
       batch(() => applyConnected(res.computer, res.status));
@@ -160,6 +167,7 @@ export function createMobileConnection(
   async function connectComputer(
     id: string,
     account?: RemoteAccountHost,
+    relay?: { relayUrl: string; relayToken: string },
   ): Promise<{ ok: true; computer: PairedComputer } | { ok: false; error: string }> {
     if (disposed || busy() || pendingLocal()) return { ok: false, error: "Connection in progress" };
     const origin = store.deviceScope();
@@ -171,7 +179,7 @@ export function createMobileConnection(
         account ? "remote/accountConnect" : "remote/connectComputer",
         account
           ? { deviceId: account.deviceId, membershipId: account.membershipId, deviceName }
-          : { id, deviceName },
+          : { id, deviceName, ...relay },
       );
       if (disposed || store.deviceScope() !== origin || res.computer.id !== id) throw new Error("Unexpected remote computer");
       batch(() => applyConnected(res.computer, res.status));

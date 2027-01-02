@@ -105,8 +105,9 @@ for (const platform of ["windows", "android", "ios"] as const) {
       await app.press(id("action-computer"));
       await app.waitFor(row + "Connect");
       await app.press(id("connect-other"));
-      await app.waitFor(other + "NSH desktop required");
-      expect(app.texts(id("host-other")).join(" ").includes("Open NSH desktop")).toBe(true);
+      await app.waitFor(other + "Link unavailable");
+      expect(app.texts(id("host-other")).join(" ")).toContain("Third-party plugin access");
+      expect(app.shows(other + "Retry")).toBe(true);
       expect(app.shows(row + "Online")).toBe(true);
     },
   );

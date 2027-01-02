@@ -32,6 +32,34 @@ test("phone: ignore unrelated QR codes, preserve the permission prompt, and rele
   expect(app.texts().join("").includes(value)).toBe(false);
 });
 
+test("phone: a relay-only code requests a token, clears rejected input and preserves approval", async () => {
+  const app = await open(fixture, {
+    platform: "android",
+    width: 390,
+    height: 844,
+    reducedMotion: true,
+  });
+  const token = "id:mobile-relay-token";
+  const submit = "id:mobile-relay-submit";
+  const value = "dnsh://pair?v=1&k=" + "A".repeat(43) + "&s=AA&r=https%3A%2F%2Frelay.example";
+  await app.waitFor("id:mobile-scan-submit");
+  await app.press("id:mobile-scan-submit");
+  await app.waitFor("id:mobile-scan-preview");
+  await app.nativeEvent("id:mobile-scan-preview", "code", { value });
+  await app.waitFor(token);
+  expect(app.shows("text:https://relay.example")).toBe(true);
+  await app.type(token, "wrong");
+  await app.press(submit);
+  await app.waitFor("text:中继访问令牌无效，请重试。");
+  expect(app.value(token)).toBe("");
+  await app.type(token, "accepted");
+  await app.press(submit);
+  await app.waitFor("id:paired-computer-laptop");
+  expect(app.shows(token)).toBe(false);
+  expect(app.texts().some((text) => text.includes("授权会话"))).toBe(true);
+  expect(JSON.stringify(app.storage()).includes("accepted")).toBe(false);
+});
+
 test("phone: the scanner gets a full page, returns to the chooser and opens again", async () => {
   const app = await open(fixture, {
     platform: "android",

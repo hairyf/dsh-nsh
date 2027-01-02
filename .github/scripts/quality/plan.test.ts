@@ -47,14 +47,24 @@ test("release notes do not expand a code change into a full native run", () => {
     { ...empty, app: true },
   );
   assert.deepEqual(plan(["client/tui/prompt/clipboard.fixture.tsx"]), { ...empty, tui: true });
-  assert.deepEqual(
-    plan(["client/app/tests/native-smoke.test.ts"]).platforms,
-    platforms.filter((row) => row.product === "App").map((row) => row.id),
-  );
+  for (const path of [
+    "client/app/tests/native-smoke.test.ts",
+    ".github/scripts/quality/native-smoke.ts",
+    ".github/actions/test-app/action.yml",
+  ]) {
+    assert.deepEqual(plan([path]), {
+      ...empty,
+      app: true,
+      platforms: platforms.filter((row) => row.product === "App").map((row) => row.id),
+    });
+  }
 });
 
 test("cross-host moves and shared inputs select both suites", () => {
   for (const path of [
+    "packages/extensions/adapters.d.ts",
+    "packages/extensions/activation.ts",
+    "packages/extensions/tests/author.test.ts",
     "client/shared/sessions.ts",
     "plugins/builtin/sidechat/apply.ts",
     "examples/extension/index.nsh.tsx",
@@ -108,6 +118,7 @@ test("unknown inputs, native bridge and absent ranges cover all platforms", () =
     "runtime/agent-host/index.js",
     "runtime/browser-agent/index.mjs",
     "nsh.lock",
+    "packages/extensions/native.rs",
     "new-input",
     undefined,
   ]) {

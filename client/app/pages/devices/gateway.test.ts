@@ -163,7 +163,7 @@ test("iOS: local network guidance is limited to unreachable LAN routes and keeps
     ["a=192.168.1.6%3A61868", "gateway/tcp-unreachable", "本地网络"],
     [iroh + "&i=aps1-1.relay.n0.iroh.link.", "gateway/tunnel-unreachable", "iroh 配对失败"],
     [direct, "gateway/expired", "配对码已失效"],
-    [direct, "gateway/version", "无法验证配对信息"],
+    [direct, "gateway/version", "连接协议版本不兼容"],
   ] as const) {
     const app = await open("./tunnel-card.fixture.tsx", {
       platform: "ios",
