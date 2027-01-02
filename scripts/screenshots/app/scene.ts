@@ -1,4 +1,4 @@
-import { open, test } from "nsh/test";
+import { expect, open, test } from "nsh/test";
 
 const out = "__OUTPUT__";
 const options = {
@@ -15,9 +15,11 @@ const desktop = {
 };
 const phone = {
   ...options,
-  width: 603,
-  height: 1311,
-  safeArea: { top: 54, bottom: 32, left: 0, right: 0 },
+  host: { params: { phone: true } },
+  width: 402,
+  height: 874,
+  uiScale: 1,
+  safeArea: { top: 36, bottom: 21, left: 0, right: 0 },
 };
 const tablet = {
   ...options,
@@ -35,19 +37,17 @@ for (const [name, viewport] of Object.entries({ desktop, phone })) {
     await app.waitFor("id:app-composer-input");
     await app.waitFor("text:Search is 6× faster");
     await app.screenshot(`${out}/${name === "desktop" ? "chat" : "phone"}.png`);
-    if (name === "phone") return;
-    await app.press("text:New chat");
+    await app.press(name === "phone" ? "id:chat-header-new" : "text:New chat");
     await app.waitFor("id:app-chat-empty");
+    if (name === "phone") {
+      await app.waitFor("id:chat-open-drawer");
+      expect(app.shows("id:desktop-draft-bar")).toBe(false);
+      const composer = app.layout("id:app-composer-surface")!;
+      expect(composer.y + composer.height).toBe(phone.height - phone.safeArea.bottom - 8);
+    }
     await app.screenshot(`${out}/${name}-home.png`);
   });
 }
-
-// The mobile New chat button is absent from the Windows preview.
-test("Atlas phone home", async () => {
-  const app = await open("./fixture.tsx", { ...phone, host: { params: { home: true } } });
-  await app.waitFor("id:app-chat-empty");
-  await app.screenshot(`${out}/phone-home.png`);
-});
 
 test("Atlas code review", async () => {
   const app = await open("./fixture.tsx", desktop);

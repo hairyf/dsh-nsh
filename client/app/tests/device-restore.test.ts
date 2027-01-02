@@ -111,7 +111,12 @@ for (const platform of ["android", "ios"] as const) {
     const input = "id:app-composer-input";
     const surface = "id:app-composer-surface";
     await app.waitFor(input);
+    await app.waitFor("id:draft-choices");
     const initial = app.layout(surface)!;
+    expect(initial.y + initial.height).toBe(phone.height - 24 - 8);
+    expect(app.shows("id:desktop-draft-bar")).toBe(false);
+    expect(app.shows("id:welcome-logo")).toBe(false);
+    expect(app.layout("id:welcome-heading")!.height).toBeLessThanOrEqual(36);
     await app.setKeyboardHeight(328);
     await app.type(input, "unsent");
     for (const height of [328, 0, 260]) {

@@ -1,5 +1,6 @@
+import { ChatLayout } from "./layout";
 import { Slot } from "../../../inject/slots";
-import { computed, platform, signal, Text, View, type JSX, type ViewProps } from "nsh";
+import { computed, signal, Text, View, type JSX, type ViewProps } from "nsh";
 import { Button, colors } from "../../../components/gallery-ui";
 import { viewport } from "../../../components/native/zoom";
 import { chrome } from "../../config/layout";
@@ -33,13 +34,10 @@ type BodyProps = Pick<
 export function ConversationBody(p: BodyProps) {
   const zh = () => p.store.settings().lang === "zh-CN";
   const onOpenPage = p.onOpenPage ?? (() => {});
+  const desktop = ChatLayout() === "desktop";
   const welcome = computed(
     () =>
-      platform.desktop &&
-      !p.source &&
-      !p.find &&
-      p.store.runtime().connected &&
-      emptyTranscript(p.store),
+      desktop && !p.source && !p.find && p.store.runtime().connected && emptyTranscript(p.store),
   );
   const draggingFiles = signal(false);
   const shortWindow = () => viewport().height < chrome.wideWindow.height;
@@ -64,7 +62,7 @@ export function ConversationBody(p: BodyProps) {
     <View
       class="flex-1 overflow-hidden"
       style={{
-        paddingBottom: platform.desktop || p.bottomInsetHandled ? 0 : "env(keyboard-inset-height)",
+        paddingBottom: desktop || p.bottomInsetHandled ? 0 : "env(keyboard-inset-height)",
       }}
       onFileDragEnter={(event) =>
         draggingFiles.set(!!drop && (!event.links.length || !!event.uris.length))

@@ -1,3 +1,4 @@
+import { ChatLayout } from "./layout";
 import { startupDetail, startupProgress } from "../../../shared/startup-detail";
 import { Slot } from "../../../inject/slots";
 import { isSshPath, workspaceLabel } from "../../../shared/ssh-workspace";
@@ -36,7 +37,7 @@ function Choice(props: { icon: IconName; title: string; onPress: () => void }) {
       style={{
         maxWidth: "100%",
         borderRadius: 8,
-        backgroundColor: platform.desktop ? undefined : alpha(colors.text, 0.055),
+        backgroundColor: ChatLayout() === "desktop" ? undefined : alpha(colors.text, 0.055),
       }}
       hoverStyle={{ backgroundColor: alpha(colors.text, 0.1) }}
     >
@@ -60,6 +61,7 @@ function Choice(props: { icon: IconName; title: string; onPress: () => void }) {
 }
 
 export function DraftChoices(props: { store: DshStore }) {
+  const desktop = ChatLayout() === "desktop";
   const { store } = props;
   const zh = () => store.settings().lang === "zh-CN";
   const workspace = () => {
@@ -70,7 +72,7 @@ export function DraftChoices(props: { store: DshStore }) {
       : isSshPath(path)
         ? "SSH"
         : path?.split(/[\\/]/).filter(Boolean).pop() || path;
-    if (platform.desktop && name) return name;
+    if (desktop && name) return name;
     return name
       ? zh()
         ? `在「${name}」中`
@@ -88,7 +90,7 @@ export function DraftChoices(props: { store: DshStore }) {
         style={{
           flexDirection: "row",
           flexWrap: "wrap",
-          justifyContent: platform.desktop ? "flex-start" : "center",
+          justifyContent: desktop ? "flex-start" : "center",
           alignItems: "center",
           maxWidth: "100%",
           gap: 8,
@@ -139,9 +141,9 @@ export function MessageEmpty(props: {
 }) {
   const { store } = props;
   const zh = () => store.settings().lang === "zh-CN";
+  const desktop = ChatLayout() === "desktop";
   const connected = () => !props.startingOnly && store.runtime().connected;
-  const shortWindow = () =>
-    platform.desktop && connected() && viewport().height < chrome.wideWindow.height;
+  const shortWindow = () => desktop && connected() && viewport().height < chrome.wideWindow.height;
   const starting = () =>
     props.startingOnly ||
     store.starting() ||
@@ -155,7 +157,7 @@ export function MessageEmpty(props: {
     );
   };
   const mobileRemote = () =>
-    !platform.desktop && !connected() && props.mobileConnection?.mode()?.kind === "remote";
+    !desktop && !connected() && props.mobileConnection?.mode()?.kind === "remote";
   const hour = new Date().getHours();
   return (
     <Scroll
@@ -163,7 +165,7 @@ export function MessageEmpty(props: {
       style={{ flex: 1 }}
       contentStyle={{
         flexGrow: 1,
-        justifyContent: platform.desktop && connected() ? "flex-end" : "center",
+        justifyContent: desktop && connected() ? "flex-end" : "center",
       }}
     >
       <View
@@ -172,7 +174,7 @@ export function MessageEmpty(props: {
           maxWidth: 600,
           alignSelf: "center",
           paddingHorizontal: props.compact ? 12 : 16,
-          paddingVertical: shortWindow() ? 0 : platform.desktop ? 10 : 24,
+          paddingVertical: shortWindow() ? 0 : desktop ? 10 : 24,
           gap: shortWindow() ? 4 : 12,
         }}
       >
@@ -180,7 +182,7 @@ export function MessageEmpty(props: {
           <Appear>
             <View style={{ alignItems: "center", gap: 8 }}>
               <Slot name="conversation.hero.brand.mark" store={props.store}>
-                <If when={!platform.desktop}>
+                <If when={!desktop}>
                   <Icon name="spark" size={36} tint={colors.faint} />
                 </If>
               </Slot>
@@ -191,11 +193,11 @@ export function MessageEmpty(props: {
                     flexDirection: "row",
                     alignItems: "center",
                     justifyContent: "center",
-                    maxWidth: platform.desktop ? "100%" : undefined,
+                    maxWidth: "100%",
                     gap: 10,
                   }}
                 >
-                  <If when={platform.desktop && connected()}>
+                  <If when={desktop && connected()}>
                     <Image
                       testID="welcome-logo"
                       src={appIconUri}
@@ -212,13 +214,14 @@ export function MessageEmpty(props: {
                   <Text
                     style={{
                       flexShrink: 1,
+                      textAlign: "center",
                       fontSize: props.compact ? 25 : 31,
-                      lineHeight: platform.desktop && connected() ? welcomeLogoSize : undefined,
+                      lineHeight: desktop && connected() ? welcomeLogoSize : undefined,
                       fontWeight: "600",
                       color: colors.text,
                     }}
                   >
-                    {platform.desktop
+                    {desktop
                       ? zh()
                         ? "今天想做点什么？"
                         : "What would you like to do?"
@@ -227,7 +230,7 @@ export function MessageEmpty(props: {
                 </View>
               </Slot>
               <Slot name="conversation.hero.options" store={props.store} />
-              <If when={!platform.desktop || !connected()}>
+              <If when={!desktop || !connected()}>
                 <Text
                   style={{ fontSize: 15, lineHeight: 22, textAlign: "center", color: colors.muted }}
                 >
@@ -249,10 +252,7 @@ export function MessageEmpty(props: {
           when={
             !connected() &&
             !mobileRemote() &&
-            (platform.desktop ||
-              !props.mobileConnection ||
-              props.mobileConnection.ready() ||
-              starting())
+            (desktop || !props.mobileConnection || props.mobileConnection.ready() || starting())
           }
         >
           <View style={{ alignItems: "center", gap: 12 }}>
@@ -281,7 +281,7 @@ export function MessageEmpty(props: {
             </If>
           </View>
         </If>
-        <If when={!platform.desktop && connected()}>
+        <If when={!desktop && connected()}>
           <DraftChoices store={store} />
         </If>
       </View>

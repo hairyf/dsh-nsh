@@ -1,5 +1,6 @@
+import { ChatLayout } from "./layout";
 import { viewport as windowSize } from "../../../components/native/zoom";
-import { computed, linkedSignal, platform, Scroll, signal, Text, View } from "nsh";
+import { computed, linkedSignal, Scroll, signal, Text, View } from "nsh";
 import { Button, Popover } from "nsh/base";
 import {
   colors,
@@ -398,6 +399,7 @@ export function ComposerDock(props: {
   });
   const efforts = computed(() => store.currentModel()?.efforts ?? []);
   const showEffort = () => chat().backend === "dsh" && efforts().length > 0;
+  const desktop = ChatLayout() === "desktop";
   const effortWidth = signal(0);
   const effort = computed(() => {
     const value = store.activeSessionId() ? chat().effort : store.settings().defaultEffort;
@@ -443,88 +445,88 @@ export function ComposerDock(props: {
         <View
           style={{
             flexDirection: "row",
-            alignItems: platform.desktop ? "flex-start" : "flex-end",
+            alignItems: desktop ? "flex-start" : "flex-end",
             gap: 6,
           }}
         >
-        <View
-          style={{
-            flex: 1,
-            minWidth: 0,
-            flexDirection: "row",
-            alignItems: "center",
-            flexWrap: "wrap",
-            gap: 6,
-          }}
-        >
-          <If when={!props.embedded}>
-            <Slot name="conversation.input.left" store={store} />
-            <Slot
-              name="conversation.input.permission"
-              store={store}
-              owner={{ label: permission(), open: () => store.overlay.set("permission") }}
-            >
-              <PermissionTrigger
-                testID="chat-permission"
-                label={permission()}
-                onPress={() => store.overlay.set("permission")}
-              />
-            </Slot>
+          <View
+            style={{
+              flex: 1,
+              minWidth: 0,
+              flexDirection: "row",
+              alignItems: "center",
+              flexWrap: "wrap",
+              gap: 6,
+            }}
+          >
+            <If when={!props.embedded}>
+              <Slot name="conversation.input.left" store={store} />
+              <Slot
+                name="conversation.input.permission"
+                store={store}
+                owner={{ label: permission(), open: () => store.overlay.set("permission") }}
+              >
+                <PermissionTrigger
+                  testID="chat-permission"
+                  label={permission()}
+                  onPress={() => store.overlay.set("permission")}
+                />
+              </Slot>
+            </If>
+            <If when={desktop || showEffort()}>
+              <View
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  maxWidth: "100%",
+                  flexShrink: 1,
+                  gap: 6,
+                  // Wrap only when the effort control and a readable model name no longer fit.
+                  ...(desktop && !props.embedded
+                    ? { flexBasis: showEffort() ? 96 + 6 + effortWidth() : 54, flexGrow: 1 }
+                    : {}),
+                }}
+              >
+                <If when={desktop}>
+                  <ModelSelector store={store} dock />
+                </If>
+                <If when={showEffort()}>
+                  <View
+                    style={{ flexShrink: 0, maxWidth: "100%" }}
+                    onLayout={({ bounds }) => effortWidth.set(bounds.size.width)}
+                  >
+                    <DockChoice
+                      testID={props.embedded ? props.embedded + "-effort" : "chat-effort"}
+                      accessibilityLabel={zh() ? "选择思考强度" : "Choose reasoning effort"}
+                      label={(zh() ? "思考 · " : "Effort · ") + effort()}
+                      onPress={() => store.overlay.set("effort")}
+                    />
+                  </View>
+                </If>
+              </View>
+            </If>
+            <If when={!props.embedded}>
+              <ComposerStats store={store} />
+            </If>
+            <If when={!props.embedded && chat().planMode}>
+              <Press
+                disabled={store.syncing() || !!store.syncError()}
+                onPress={() => store.executeSlashCommand("/plan off")}
+                style={{ ...dockSurface(), ...row, height: 34, gap: 6 }}
+              >
+                <Icon name="lists" size={16} tint={colors.text} />
+                <Text style={{ fontSize: 13, color: colors.text }}>
+                  {zh() ? "规划模式" : "Plan mode"}
+                </Text>
+                <Icon name="close" size={14} tint={colors.muted} />
+              </Press>
+            </If>
+          </View>
+          <If when={enabled()}>
+            <Slot name="conversation.input.right" store={store} />
           </If>
-          <If when={platform.desktop || showEffort()}>
-            <View
-              style={{
-                flexDirection: "row",
-                alignItems: "center",
-                maxWidth: "100%",
-                flexShrink: 1,
-                gap: 6,
-                // Wrap only when the effort control and a readable model name no longer fit.
-                ...(platform.desktop && !props.embedded
-                  ? { flexBasis: showEffort() ? 96 + 6 + effortWidth() : 54, flexGrow: 1 }
-                  : {}),
-              }}
-            >
-              <If when={platform.desktop}>
-                <ModelSelector store={store} dock />
-              </If>
-              <If when={showEffort()}>
-                <View
-                  style={{ flexShrink: 0, maxWidth: "100%" }}
-                  onLayout={({ bounds }) => effortWidth.set(bounds.size.width)}
-                >
-                  <DockChoice
-                    testID={props.embedded ? props.embedded + "-effort" : "chat-effort"}
-                    accessibilityLabel={zh() ? "选择思考强度" : "Choose reasoning effort"}
-                    label={(zh() ? "思考 · " : "Effort · ") + effort()}
-                    onPress={() => store.overlay.set("effort")}
-                  />
-                </View>
-              </If>
-            </View>
-          </If>
-          <If when={!props.embedded}>
-            <ComposerStats store={store} />
-          </If>
-          <If when={!props.embedded && chat().planMode}>
-            <Press
-              disabled={store.syncing() || !!store.syncError()}
-              onPress={() => store.executeSlashCommand("/plan off")}
-              style={{ ...dockSurface(), ...row, height: 34, gap: 6 }}
-            >
-              <Icon name="lists" size={16} tint={colors.text} />
-              <Text style={{ fontSize: 13, color: colors.text }}>
-                {zh() ? "规划模式" : "Plan mode"}
-              </Text>
-              <Icon name="close" size={14} tint={colors.muted} />
-            </Press>
-          </If>
+          <EndActions />
         </View>
-        <If when={enabled()}>
-          <Slot name="conversation.input.right" store={store} />
-        </If>
-        <EndActions />
-      </View>
       </If>
       <If when={enabled()}>
         <Slot

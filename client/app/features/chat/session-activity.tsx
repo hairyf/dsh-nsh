@@ -1,4 +1,5 @@
-import { computed, linkedSignal, platform, Text, View } from "nsh";
+import { ChatLayout } from "./layout";
+import { computed, linkedSignal, Text, View } from "nsh";
 import { Popover } from "nsh/base";
 import { colors, Icon } from "../../../components/gallery-ui";
 import { popoverLook } from "../../../components/gallery-ui/look/overlay";
@@ -7,6 +8,7 @@ import type { SessionStats } from "../../../shared/domain-types";
 import { dockRow, dockSurface } from "../../ui/conversation-trigger";
 
 export function SessionActivity(p: { stats: SessionStats; zh: boolean; sessionId: string }) {
+  const desktop = ChatLayout() === "desktop";
   const open = linkedSignal((): boolean => {
     void p.sessionId;
     return false;
@@ -49,7 +51,13 @@ export function SessionActivity(p: { stats: SessionStats; zh: boolean; sessionId
         <View
           testID="session-activity"
           accessibilityLabel={label()}
-          style={{ ...(platform.desktop ? {} : dockSurface()), ...dockRow, height: platform.desktop ? 22 : 34, gap: 6, maxWidth: "100%" }}
+          style={{
+            ...(desktop ? {} : dockSurface()),
+            ...dockRow,
+            height: desktop ? 22 : 34,
+            gap: 6,
+            maxWidth: "100%",
+          }}
         >
           <Icon name="clock" size={15} tint={colors.muted} />
           <Text

@@ -1,5 +1,15 @@
+import { ChatLayout } from "./layout";
 import { Button as BaseButton } from "nsh/base";
-import { cleanup, computed, linkedSignal, platform, Text, View, type InputRef, type PasteEvent, type ViewProps } from "nsh";
+import {
+  cleanup,
+  computed,
+  linkedSignal,
+  Text,
+  View,
+  type InputRef,
+  type PasteEvent,
+  type ViewProps,
+} from "nsh";
 import { createFilePicker } from "../../ui/file-picker";
 import { buttonLook, colors, Icon, Tip, toastText, toastTitle } from "../../../components/gallery-ui/index";
 import { readDroppedFiles } from "../../../shared/file-drop";
@@ -127,6 +137,7 @@ export function DraftFiles(p: {
   showText?: (index: number) => void;
 }) {
   const { store } = p;
+  const desktop = ChatLayout() === "desktop";
   const target = p.target ?? store;
   const opener = p.target ? undefined : fileOpener(store);
   const preview = (draft: DraftImage) => {
@@ -174,7 +185,7 @@ export function DraftFiles(p: {
                         style: {
                           maxWidth: 190,
                           height: "auto",
-                          minHeight: platform.desktop ? 36 : 44,
+                          minHeight: desktop ? 36 : 44,
                           paddingVertical: 6,
                         },
                       })}
