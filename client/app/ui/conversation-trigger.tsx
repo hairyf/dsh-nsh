@@ -1,4 +1,5 @@
-import { Canvas, Text, type ViewStyle } from "nsh";
+import { LucideIcon } from "../../components/gallery-ui/toast-icons";
+import { Text, type ViewStyle } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import { alpha, colors, Icon, Tip } from "../../components/gallery-ui";
 import { chrome } from "../config/layout";
@@ -32,32 +33,13 @@ export function DockChoice(p: TriggerProps) {
   </BaseButton>;
 }
 
-function Shield() {
-  return (
-    <Canvas style={{ width: 16, height: 16, pointerEvents: "none" }} draw={(c) => {
-      c.strokeStyle = colors.text;
-      c.lineWidth = 1.3;
-      c.lineJoin = "round";
-      c.beginPath();
-      c.moveTo(8, 1.4);
-      c.lineTo(13.3, 3.5);
-      c.lineTo(13.3, 7.2);
-      c.quadraticCurveTo(13.3, 11.8, 8, 14.5);
-      c.quadraticCurveTo(2.7, 11.8, 2.7, 7.2);
-      c.lineTo(2.7, 3.5);
-      c.closePath();
-      c.stroke();
-    }} />
-  );
-}
-
 export function PermissionTrigger(p: TriggerProps & { inline?: boolean; compact?: boolean }) {
   return (
     <BaseButton testID={p.testID} disabled={p.disabled} accessibilityLabel={p.accessibilityLabel ?? p.label}
       onPress={p.onPress} hoverStyle={{ backgroundColor: colors.raised }}
       style={p.inline ? { ...dockRow, height: 28, gap: 4, paddingHorizontal: 6, borderRadius: 6 }
         : { ...dockSurface(), ...dockRow, height: 34, gap: 6, maxWidth: "55%", flexShrink: 1 }}>
-      <Shield />
+      <LucideIcon name="shield" size={16} tint={colors.text} />
       <If when={!p.compact}>
         <Text style={{ fontSize: 13, fontWeight: "500", color: colors.text, flexShrink: 1, numberOfLines: 1 }}>{p.label}</Text>
       </If>
@@ -100,7 +82,7 @@ export function ModelTrigger(
       hoverStyle={{ backgroundColor: colors.raised }}
     >
       <If when={props.shield}>
-        <Shield />
+        <LucideIcon name="shield" size={16} tint={colors.text} />
       </If>
       <Text
         style={{

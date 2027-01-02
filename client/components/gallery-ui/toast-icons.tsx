@@ -138,6 +138,160 @@ export const lucide = {
     { tag: "path", d: "m5 12 7-7 7 7" },
     { tag: "path", d: "M12 19V5" },
   ],
+
+  // Original SVG elements from lucide-static@1.61.0/icons. See LICENSE-LUCIDE.
+  "file-diff": [
+    {
+      tag: "path",
+      d: "M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z",
+    },
+    { tag: "path", d: "M9 10h6" },
+    { tag: "path", d: "M12 13V7" },
+    { tag: "path", d: "M9 17h6" },
+  ],
+  globe: [
+    { tag: "circle", cx: 12, cy: 12, r: 10 },
+    { tag: "path", d: "M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" },
+    { tag: "path", d: "M2 12h20" },
+  ],
+  "message-square-plus": [
+    {
+      tag: "path",
+      d: "M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z",
+    },
+    { tag: "path", d: "M12 8v6" },
+    { tag: "path", d: "M9 11h6" },
+  ],
+  puzzle: [
+    {
+      tag: "path",
+      d: "M15.39 4.39a1 1 0 0 0 1.68-.474 2.5 2.5 0 1 1 3.014 3.015 1 1 0 0 0-.474 1.68l1.683 1.682a2.414 2.414 0 0 1 0 3.414L19.61 15.39a1 1 0 0 1-1.68-.474 2.5 2.5 0 1 0-3.014 3.015 1 1 0 0 1 .474 1.68l-1.683 1.682a2.414 2.414 0 0 1-3.414 0L8.61 19.61a1 1 0 0 0-1.68.474 2.5 2.5 0 1 1-3.014-3.015 1 1 0 0 0 .474-1.68l-1.683-1.682a2.414 2.414 0 0 1 0-3.414L4.39 8.61a1 1 0 0 1 1.68.474 2.5 2.5 0 1 0 3.014-3.015 1 1 0 0 1-.474-1.68l1.683-1.682a2.414 2.414 0 0 1 3.414 0z",
+    },
+  ],
+  maximize: [
+    { tag: "path", d: "M8 3H5a2 2 0 0 0-2 2v3" },
+    { tag: "path", d: "M21 8V5a2 2 0 0 0-2-2h-3" },
+    { tag: "path", d: "M3 16v3a2 2 0 0 0 2 2h3" },
+    { tag: "path", d: "M16 21h3a2 2 0 0 0 2-2v-3" },
+  ],
+  minimize: [
+    { tag: "path", d: "M8 3v3a2 2 0 0 1-2 2H3" },
+    { tag: "path", d: "M21 8h-3a2 2 0 0 1-2-2V3" },
+    { tag: "path", d: "M3 16h3a2 2 0 0 1 2 2v3" },
+    { tag: "path", d: "M16 21v-3a2 2 0 0 1 2-2h3" },
+  ],
+  "mouse-pointer-2": [
+    {
+      tag: "path",
+      d: "M4.037 4.688a.495.495 0 0 1 .651-.651l16 6.5a.5.5 0 0 1-.063.947l-6.124 1.58a2 2 0 0 0-1.438 1.435l-1.579 6.126a.5.5 0 0 1-.947.063z",
+    },
+  ],
+  inspect: [
+    {
+      tag: "path",
+      d: "M12.034 12.681a.498.498 0 0 1 .647-.647l9 3.5a.5.5 0 0 1-.033.943l-3.444 1.068a1 1 0 0 0-.66.66l-1.067 3.443a.5.5 0 0 1-.943.033z",
+    },
+    { tag: "path", d: "M21 11V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h6" },
+  ],
+  camera: [
+    {
+      tag: "path",
+      d: "M13.997 4a2 2 0 0 1 1.76 1.05l.486.9A2 2 0 0 0 18.003 7H20a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h1.997a2 2 0 0 0 1.759-1.048l.489-.904A2 2 0 0 1 10.004 4z",
+    },
+    { tag: "circle", cx: 12, cy: 13, r: 3 },
+  ],
+  "arrow-left": [
+    { tag: "path", d: "m12 19-7-7 7-7" },
+    { tag: "path", d: "M19 12H5" },
+  ],
+  "arrow-right": [
+    { tag: "path", d: "M5 12h14" },
+    { tag: "path", d: "m12 5 7 7-7 7" },
+  ],
+  "corner-down-left": [
+    { tag: "path", d: "M20 4v7a4 4 0 0 1-4 4H4" },
+    { tag: "path", d: "m9 10-5 5 5 5" },
+  ],
+  archive: [
+    { tag: "rect", width: 20, height: 5, x: 2, y: 3, rx: 1 },
+    { tag: "path", d: "M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8" },
+    { tag: "path", d: "M10 12h4" },
+  ],
+  "archive-restore": [
+    { tag: "rect", width: 20, height: 5, x: 2, y: 3, rx: 1 },
+    { tag: "path", d: "M4 8v11a2 2 0 0 0 2 2h2" },
+    { tag: "path", d: "M20 8v11a2 2 0 0 1-2 2h-2" },
+    { tag: "path", d: "m9 15 3-3 3 3" },
+    { tag: "path", d: "M12 12v9" },
+  ],
+  "ellipsis-vertical": [
+    { tag: "circle", cx: 12, cy: 12, r: 1 },
+    { tag: "circle", cx: 12, cy: 5, r: 1 },
+    { tag: "circle", cx: 12, cy: 19, r: 1 },
+  ],
+  pin: [
+    { tag: "path", d: "M12 17v5" },
+    {
+      tag: "path",
+      d: "M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z",
+    },
+  ],
+  history: [
+    { tag: "path", d: "M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" },
+    { tag: "path", d: "M3 3v5h5" },
+    { tag: "path", d: "M12 7v5l4 2" },
+  ],
+  monitor: [
+    { tag: "rect", width: 20, height: 14, x: 2, y: 3, rx: 2 },
+    { tag: "line", x1: 8, x2: 16, y1: 21, y2: 21 },
+    { tag: "line", x1: 12, x2: 12, y1: 17, y2: 21 },
+  ],
+  "folder-plus": [
+    { tag: "path", d: "M12 10v6" },
+    { tag: "path", d: "M9 13h6" },
+    {
+      tag: "path",
+      d: "M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z",
+    },
+  ],
+  "square-pen": [
+    { tag: "path", d: "M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" },
+    {
+      tag: "path",
+      d: "M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z",
+    },
+  ],
+  shield: [
+    {
+      tag: "path",
+      d: "M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z",
+    },
+  ],
+  radio: [
+    { tag: "path", d: "M16.247 7.761a6 6 0 0 1 0 8.478" },
+    { tag: "path", d: "M19.075 4.933a10 10 0 0 1 0 14.134" },
+    { tag: "path", d: "M4.925 19.067a10 10 0 0 1 0-14.134" },
+    { tag: "path", d: "M7.753 16.239a6 6 0 0 1 0-8.478" },
+    { tag: "circle", cx: 12, cy: 12, r: 2 },
+  ],
+  cloud: [{ tag: "path", d: "M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z" }],
+  laptop: [
+    {
+      tag: "path",
+      d: "M18 5a2 2 0 0 1 2 2v8.526a2 2 0 0 0 .212.897l1.068 2.127a1 1 0 0 1-.9 1.45H3.62a1 1 0 0 1-.9-1.45l1.068-2.127A2 2 0 0 0 4 15.526V7a2 2 0 0 1 2-2z",
+    },
+    { tag: "path", d: "M20.054 15.987H3.946" },
+  ],
+  circle: [{ tag: "circle", cx: 12, cy: 12, r: 10 }],
+  "circle-dot": [
+    { tag: "circle", cx: 12, cy: 12, r: 1 },
+    { tag: "circle", cx: 12, cy: 12, r: 10 },
+  ],
+  "users-round": [
+    { tag: "path", d: "M18 21a8 8 0 0 0-16 0" },
+    { tag: "circle", cx: 10, cy: 8, r: 5 },
+    { tag: "path", d: "M22 20c0-3.37-2-6.5-4-8a5 5 0 0 0-.45-8.3" },
+  ],
 } satisfies Record<string, LucideElement[]>;
 
 /** The name of an icon the gallery draws. */
@@ -191,22 +345,29 @@ function draw(cx: CanvasRenderingContext2D, el: LucideElement, filled: boolean) 
   cx.stroke();
 }
 
-/** A Lucide icon on its 24 × 24 grid, stroked with `tint` (width 2, round caps and joins). */
+export function drawLucide(
+  cx: CanvasRenderingContext2D,
+  width: number,
+  name: LucideName,
+  tint: string,
+  weight = 2,
+  filled = name === "play" || name === "square-filled",
+) {
+  cx.scale(width / 24, width / 24);
+  cx.strokeStyle = tint;
+  if (filled) cx.fillStyle = tint;
+  cx.lineWidth = weight;
+  cx.lineCap = "round";
+  cx.lineJoin = "round";
+  for (const el of lucide[name]) draw(cx, el, filled);
+}
+
 export function LucideIcon(props: { name: LucideIconName; size?: number; tint: string }) {
   const size = props.size ?? 20;
   return (
     <Canvas
       style={{ pointerEvents: "none", width: size, height: size }}
-      draw={(cx, { width }) => {
-        cx.scale(width / 24, width / 24);
-        const filled = props.name === "play" || props.name === "square-filled";
-        cx.strokeStyle = props.tint;
-        if (filled) cx.fillStyle = props.tint;
-        cx.lineWidth = 2;
-        cx.lineCap = "round";
-        cx.lineJoin = "round";
-        for (const el of lucide[props.name] as LucideElement[]) draw(cx, el, filled);
-      }}
+      draw={(cx, { width }) => drawLucide(cx, width, props.name, props.tint)}
     />
   );
 }

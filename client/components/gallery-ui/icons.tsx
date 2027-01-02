@@ -1,4 +1,5 @@
 import { Canvas, Image, Text, type CanvasRenderingContext2D } from "nsh";
+import { drawLucide, type LucideName } from "./toast-icons";
 import { terminal } from "./theme";
 
 /** Line glyphs drawn in a 20 × 20 box with the tint as stroke. */
@@ -142,30 +143,27 @@ const wave = (cx: CanvasRenderingContext2D, r: number) => {
   cx.stroke();
 };
 
-// Lucide users-round, ISC / MIT, https://unpkg.com/lucide-static@1.74.0/icons/users-round.svg
-const peopleUri = "data:image/svg+xml," + encodeURIComponent(
-  '<svg width="24" height="24" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#000000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 21a8 8 0 0 0-16 0" /> <circle cx="10" cy="8" r="5" /> <path d="M22 20c0-3.37-2-6.5-4-8a5 5 0 0 0-.45-8.3" /></svg>',
-);
+// Keep the names exposed to extensions while using the original Lucide geometry.
+const nativeIcons = {
+  "review-files": "file-diff",
+  people: "users-round",
+  globe: "globe",
+  "chat-plus": "message-square-plus",
+  puzzle: "puzzle",
+  "check-circle": "circle-check",
+  "maximize-pane": "maximize",
+  "restore-pane": "minimize",
+  "browser-pointer": "mouse-pointer-2",
+  reload: "rotate-cw",
+  "inspect-cursor": "inspect",
+  camera: "camera",
+  "arrow-left": "arrow-left",
+  "arrow-right": "arrow-right",
+  enter: "corner-down-left",
+} as const satisfies Partial<Record<IconName, LucideName>>;
 
-const glyphs: Record<Exclude<IconName, "people">, Draw> = {
-  "check-circle": c => { circle(c,10,10,7.5); line(c,[6.5,10,9,12.5,13.5,7.5]); },
-  "review-files": c => {
-    line(c,[3,6,3,18,13,18]); line(c,[6,2,13,2,17,6,17,15,6,15,6,2]);
-    line(c,[9.5,7,13.5,7]); line(c,[11.5,5,11.5,9]); line(c,[9.5,12,13.5,12]);
-  },
-  globe: c => {
-    circle(c,10,10,7.5); line(c,[3.5,7.5,16.5,7.5]); line(c,[3.5,12.5,16.5,12.5]);
-    line(c,[10,2.5,7.5,6,7,10,7.5,14,10,17.5,12.5,14,13,10,12.5,6,10,2.5]);
-  },
-  "chat-plus": c => {
-    line(c,[16,8,16,3,2,3,2,16,5,13,9,13]); line(c,[5,7,12,7]); line(c,[5,10,9,10]);
-    line(c,[15,11,15,17]); line(c,[12,14,18,14]);
-  },
-  puzzle: c => {
-    c.beginPath(); c.moveTo(3,4); c.lineTo(7,4); c.arc(9.5,4,2.5,Math.PI,2*Math.PI);
-    c.lineTo(16,4); c.lineTo(16,8); c.arc(16,10,2,-Math.PI/2,Math.PI/2);
-    c.lineTo(16,17); c.lineTo(3,17); c.lineTo(3,13); c.arc(3,10.5,2.5,Math.PI/2,-Math.PI/2,true); c.closePath(); c.stroke();
-  },
+type GalleryName = Exclude<IconName, keyof typeof nativeIcons>;
+const glyphs: Record<GalleryName, Draw> = {
   popover: (c) => {
     rect(c, 3, 3, 14, 9, 2.5);
     line(c, [8, 12, 10, 14.5, 12, 12]);
@@ -184,40 +182,6 @@ const glyphs: Record<Exclude<IconName, "people">, Draw> = {
   button: (c) => {
     rect(c, 2.5, 6, 15, 8, 3);
     line(c, [7, 10, 13, 10]);
-  },
-  "maximize-pane": c => {
-    line(c, [3, 7, 3, 3, 7, 3]); line(c, [13, 3, 17, 3, 17, 7]);
-    line(c, [3, 13, 3, 17, 7, 17]); line(c, [13, 17, 17, 17, 17, 13]);
-  },
-  "restore-pane": c => {
-    line(c, [3, 7, 7, 7, 7, 3]); line(c, [13, 3, 13, 7, 17, 7]);
-    line(c, [3, 13, 7, 13, 7, 17]); line(c, [13, 17, 13, 13, 17, 13]);
-  },
-  reload: (c) => {
-    c.beginPath();
-    c.arc(10, 10, 7, .3, 5.75);
-    c.stroke();
-    line(c, [16, 2, 16, 6.5, 11.5, 6.5]);
-  },
-  "browser-pointer": (c) => {
-    c.beginPath();
-    c.moveTo(3, 1.5);
-    c.lineTo(18, 13);
-    c.lineTo(10, 13);
-    c.lineTo(6, 19);
-    c.closePath();
-    c.fill();
-  },
-  "inspect-cursor": (c) => {
-    line(c, [7, 17, 3, 17, 3, 3, 17, 3, 17, 7]);
-    line(c, [8, 8, 18, 11.5, 13.5, 13.5, 11.5, 18, 8, 8]);
-    line(c, [13.5, 13.5, 18, 18]);
-  },
-  camera: (c) => {
-    line(c, [2, 6, 6, 6, 7.5, 3.5, 12.5, 3.5, 14, 6, 18, 6, 18, 16.5, 2, 16.5, 2, 6]);
-    c.beginPath();
-    c.arc(10, 11, 3, 0, Math.PI * 2);
-    c.stroke();
   },
   external: (c) => {
     // An arrow out of the top right corner of a box.
@@ -544,10 +508,10 @@ const glyphs: Record<Exclude<IconName, "people">, Draw> = {
     line(c, [7, 8, 13, 8]);
     line(c, [7, 10.5, 11, 10.5]);
   },
-  chevron: (c) => line(c, [7, 4, 13, 10, 7, 16]),
-  "chevron-up": (c) => line(c, [4, 13, 10, 7, 16, 13]),
-  "chevron-down": (c) => line(c, [4, 7, 10, 13, 16, 7]),
-  back: (c) => line(c, [13, 4, 7, 10, 13, 16]),
+  chevron: (c) => line(c, [7.5, 5, 12.5, 10, 7.5, 15]),
+  "chevron-up": (c) => line(c, [5, 12.5, 10, 7.5, 15, 12.5]),
+  "chevron-down": (c) => line(c, [5, 7.5, 10, 12.5, 15, 7.5]),
+  back: (c) => line(c, [12.5, 5, 7.5, 10, 12.5, 15]),
   check: (c) => line(c, [4.5, 10.5, 8.5, 14, 15.5, 6]),
   plus: (c) => {
     line(c, [10, 4, 10, 16]);
@@ -561,18 +525,6 @@ const glyphs: Record<Exclude<IconName, "people">, Draw> = {
   "arrow-down": (c) => {
     line(c, [10, 4, 10, 16]);
     line(c, [5, 11, 10, 16, 15, 11]);
-  },
-  "arrow-left": (c) => {
-    line(c, [16, 10, 4, 10]);
-    line(c, [9, 5, 4, 10, 9, 15]);
-  },
-  "arrow-right": (c) => {
-    line(c, [4, 10, 16, 10]);
-    line(c, [11, 5, 16, 10, 11, 15]);
-  },
-  enter: (c) => {
-    line(c, [16, 4, 16, 12, 4, 12]);
-    line(c, [8, 8, 4, 12, 8, 16]);
   },
   play: (c) => {
     c.beginPath();
@@ -791,29 +743,38 @@ const glyphs: Record<Exclude<IconName, "people">, Draw> = {
 };
 
 /** The glyphs that point along the line (forward, back): mirrored right to left. */
-const directional: ReadonlySet<IconName> = new Set<IconName>(["chevron", "back"]);
+const directional: ReadonlySet<string> = new Set(["chevron", "back"]);
 
 /** A glyph, stroked with `tint`; `weight` is the stroke in the glyphs' 20-unit box (1.6 by default). */
-export function Icon(props: { name: IconName; size?: number; tint: string; weight?: number }) {
+export function Icon(props: {
+  name: IconName | LucideName;
+  size?: number;
+  tint: string;
+  weight?: number;
+  filled?: boolean;
+}) {
   const size = props.size ?? 20;
   // The terminal draws no icons; a check is a mark there too (a chosen
   // option, the command in effect, a step done), so it keeps its glyph.
   if (terminal && props.name === "check") return <Text style={{ color: props.tint }}>✓</Text>;
-  if (props.name === "people") {
-    return <Image src={peopleUri} style={{ pointerEvents: "none", width: size, height: size, tintColor: props.tint }} />;
-  }
   return (
     <Canvas
       class={directional.has(props.name) ? "rtl:-scale-x-100" : undefined}
       style={{ pointerEvents: "none", width: size, height: size }}
       draw={(cx, { width }) => {
+        // A live control can switch sets, e.g. ellipsis → check after copying.
+        const name = props.name;
+        if (!Object.hasOwn(glyphs, name)) {
+          const source = nativeIcons[name as keyof typeof nativeIcons] ?? (name as LucideName);
+          return drawLucide(cx, width, source, props.tint, props.weight, props.filled);
+        }
         cx.scale(width / 20, width / 20);
         cx.strokeStyle = props.tint;
         cx.fillStyle = props.tint;
         cx.lineWidth = props.weight ?? 1.6;
         cx.lineCap = "round";
         cx.lineJoin = "round";
-        if (props.name !== "people") glyphs[props.name](cx);
+        glyphs[name as GalleryName](cx);
       }}
     />
   );

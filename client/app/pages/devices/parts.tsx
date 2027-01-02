@@ -1,6 +1,7 @@
 import { DialogNotice } from "../../ui/notice-toast";
 import { modalEscape } from "../../../components/native/modal-escape";
-import { Canvas, type JSX, platform, Text, View, type ViewStyle } from "nsh";
+import { LucideIcon } from "../../../components/gallery-ui/toast-icons";
+import { type JSX, platform, Text, View, type ViewStyle } from "nsh";
 import { Dialog } from "../../../components/native/dialog";
 import {
   backdrop,
@@ -49,37 +50,8 @@ export function DeviceDialog(p: { title: string; close: () => void; children: JS
   </Dialog>;
 }
 
-// Extra device glyphs on the Gallery icon grid, using the same monochrome stroke.
-export function DeviceGlyph(p: { name: "lan" | "relay" | "laptop"; size: number; tint?: string }) {
-  return <Canvas style={{ width: p.size, height: p.size, pointerEvents: "none" }} draw={(c, { width }) => {
-    c.scale(width / 24, width / 24);
-    c.lineJoin = c.lineCap = "round";
-    c.strokeStyle = p.tint ?? colors.muted;
-    c.lineWidth = 1.6;
-    c.beginPath();
-    switch (p.name) {
-      case "lan":
-        c.arc(12, 12, 2.5, 0, 2 * Math.PI);
-        for (const radius of [6.5, 10.5]) {
-          for (const angle of [0, Math.PI]) {
-            const start = angle - 0.8;
-            c.moveTo(12 + radius * Math.cos(start), 12 + radius * Math.sin(start));
-            c.arc(12, 12, radius, start, angle + 0.8);
-          }
-        }
-        break;
-      case "relay":
-        c.moveTo(7, 19); c.lineTo(16, 19);
-        c.bezierCurveTo(24, 19, 25, 6, 16, 5);
-        c.bezierCurveTo(12, 4.5, 9, 7, 8.5, 11.5);
-        c.moveTo(9.7, 8.1); c.bezierCurveTo(1, 6.5, -1, 19, 7, 19);
-        break;
-      case "laptop":
-        c.roundRect(3.5, 4, 17, 12.5, 1.5);
-        c.roundRect(1, 16.5, 22, 3.5, 1.5);
-        c.moveTo(10.5, 7); c.lineTo(13.5, 7);
-        break;
-    }
-    c.stroke();
-  }} />;
+const deviceIcons = { lan: "radio", relay: "cloud", laptop: "laptop" } as const;
+
+export function DeviceGlyph(p: { name: keyof typeof deviceIcons; size: number; tint?: string }) {
+  return <LucideIcon name={deviceIcons[p.name]} size={p.size} tint={p.tint ?? colors.muted} />;
 }
