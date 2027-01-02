@@ -16,10 +16,11 @@ pub(crate) fn artifact(profile: &Path, name: &str) -> Result<Option<Value>> {
 }
 
 pub(crate) fn annotate(profile: &Path, rows: &mut [Value]) {
-    let Some(manifest) = super::read_manifest(profile) else {
-        return;
-    };
+    let manifest = super::read_manifest(profile).unwrap_or_default();
     for row in rows {
+        if let Some(fields) = row.as_object_mut() {
+            fields.remove("dshNsh");
+        }
         let Some(name) = row["name"].as_str() else {
             continue;
         };
@@ -27,6 +28,55 @@ pub(crate) fn annotate(profile: &Path, rows: &mut [Value]) {
             row["dshNsh"] = extension;
         }
     }
+}
+
+fn declaration(package: &Value) -> Result<Option<&Value>> {
+    let mut entries = [
+        package.get("dshNsh"),
+        package.get("dsh.nsh"),
+        package.pointer("/dsh/nsh"),
+    ]
+    .into_iter()
+    .flatten();
+    let Some(entry) = entries.next() else {
+        return Ok(None);
+    };
+    ensure!(
+        entries.all(|other| other == entry),
+        "Conflicting NSH declarations"
+    );
+    ensure!(entry.is_object(), "Invalid NSH declaration");
+    Ok(Some(entry))
+}
+
+fn declared_file(mut dir: Dir, entry: &Value) -> Result<(Dir, &str)> {
+    let path = entry["extension"]
+        .as_str()
+        .and_then(|s| s.strip_prefix("./"))
+        .ok_or_else(|| anyhow!("Expected a package-relative NSH extension path"))?;
+    ensure!(
+        path.len() <= 512 && path.ends_with(".nshpkg"),
+        "Invalid extension path"
+    );
+    let mut parts = path.split('/');
+    let file = parts.next_back().unwrap();
+    for part in parts.clone().chain([file]) {
+        ensure!(
+            !part.is_empty()
+                && !part.ends_with(['.', ' '])
+                && !part.contains([':', '\\'])
+                && !part.chars().any(char::is_control),
+            "Invalid extension path"
+        );
+    }
+    for part in parts {
+        ensure!(
+            dir.symlink_metadata(part)?.is_dir(),
+            "Invalid extension directory"
+        );
+        dir = dir.open_dir(part)?;
+    }
+    Ok((dir, file))
 }
 
 fn resolve(
@@ -39,18 +89,25 @@ fn resolve(
         return Ok(None);
     }
     let root = profile.join("node_modules").canonicalize()?;
-    let Some((dir, _)) = installed_package(&root, &root, name) else {
+    let Some((dir, package)) = installed_package(&root, &root, name) else {
         return Ok(None);
     };
     let dir = Dir::open_ambient_dir(dir, cap_std::ambient_authority())?;
-    let package = match dir.symlink_metadata("index.nshpkg") {
+    let declared = declaration(&package)?;
+    let (parent, file) = match declared {
+        Some(entry) => declared_file(dir.try_clone()?, entry)?,
+        None => (dir.try_clone()?, "index.nshpkg"),
+    };
+    let package = match parent.symlink_metadata(file) {
         Ok(meta) => meta,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) if declared.is_none() && e.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(None);
+        }
         Err(e) => return Err(e.into()),
     };
     ensure!(
         package.is_file() && (1..=LIMIT).contains(&package.len()),
-        "Invalid index.nshpkg"
+        "Invalid extension artifact"
     );
     let config: Value = serde_json::from_slice(&read_file(&dir, "nsh.json", 1024 * 1024)?)?;
     let id = config["id"]
@@ -67,14 +124,27 @@ fn resolve(
             }),
         "Invalid nsh.json id"
     );
-    let public_key = read_file(&dir, "root.pub", 64)?;
-    let key = std::str::from_utf8(&public_key)?.trim();
-    ensure!(STANDARD.decode(key)?.len() == 32, "Invalid root.pub");
+    let key = if let Some(entry) = declared {
+        ensure!(
+            entry["id"] == id,
+            "NSH declaration and nsh.json id mismatch"
+        );
+        entry["root"]
+            .as_str()
+            .ok_or_else(|| anyhow!("Missing NSH root"))?
+            .to_owned()
+    } else {
+        String::from_utf8(read_file(&dir, "root.pub", 64)?)?
+            .trim()
+            .to_owned()
+    };
+    ensure!(
+        key.len() == 44 && STANDARD.decode(&key)?.len() == 32,
+        "Invalid NSH root"
+    );
     let mut result = json!({"id":id,"root":key});
     if include_data {
-        result["data"] = STANDARD
-            .encode(read_file(&dir, "index.nshpkg", LIMIT)?)
-            .into();
+        result["data"] = STANDARD.encode(read_file(&parent, file, LIMIT)?).into();
     }
     Ok(Some(result))
 }
@@ -112,6 +182,99 @@ mod tests {
         )
         .unwrap();
         (tmp, dir)
+    }
+
+    #[test]
+    fn package_declarations_follow_updates_and_removal() {
+        let (tmp, dir) = profile();
+        let entry = json!({"id":"example.tools","root":ROOT,"extension":"./lib/index.nshpkg"});
+        fs::create_dir(dir.join("lib")).unwrap();
+        fs::write(dir.join("lib/index.nshpkg"), b"updated").unwrap();
+        fs::remove_file(dir.join("root.pub")).unwrap();
+        let mut rows = [json!({"name":"example"})];
+        for mut package in [
+            json!({"dshNsh":entry}),
+            json!({"dsh":{"nsh":entry}}),
+            json!({"dsh.nsh":entry}),
+            json!({"dshNsh":entry,"dsh":{"nsh":entry}}),
+        ] {
+            package["name"] = json!("example");
+            fs::write(dir.join("package.json"), package.to_string()).unwrap();
+            annotate(tmp.path(), &mut rows);
+            assert_eq!(rows[0]["dshNsh"], json!({"id":"example.tools","root":ROOT}));
+            assert_eq!(
+                artifact(tmp.path(), "example").unwrap().unwrap()["data"],
+                STANDARD.encode(b"updated")
+            );
+        }
+        fs::write(tmp.path().join("package.json"), "{}").unwrap();
+        annotate(tmp.path(), &mut rows);
+        assert!(rows[0].get("dshNsh").is_none());
+        assert!(artifact(tmp.path(), "example").unwrap().is_none());
+    }
+
+    #[test]
+    fn invalid_declarations_never_fall_back_to_legacy_files() {
+        let (tmp, dir) = profile();
+        let entry = json!({"id":"example.tools","root":ROOT,"extension":"./index.nshpkg"});
+        let reject = |mut package: Value| {
+            package["name"] = json!("example");
+            fs::write(dir.join("package.json"), package.to_string()).unwrap();
+            assert!(artifact(tmp.path(), "example").is_err(), "{package}");
+            let mut rows = [package];
+            annotate(tmp.path(), &mut rows);
+            assert!(rows[0].get("dshNsh").is_none());
+        };
+        reject(json!({"dshNsh":null}));
+        reject(json!({"dsh":{"nsh":false}}));
+        reject(json!({"dsh.nsh":{}}));
+        let mut other = entry.clone();
+        other["root"] = json!(STANDARD.encode([0u8; 32]));
+        reject(json!({"dshNsh":entry,"dsh":{"nsh":other}}));
+        for field in ["id", "root", "extension"] {
+            let mut bad = entry.clone();
+            bad.as_object_mut().unwrap().remove(field);
+            reject(json!({"dshNsh":bad}));
+        }
+        for (field, value) in [("id", "other.tools"), ("root", "bad-key")] {
+            let mut bad = entry.clone();
+            bad[field] = json!(value);
+            reject(json!({"dshNsh":bad}));
+        }
+        for path in [
+            "index.nshpkg",
+            "././index.nshpkg",
+            "./../index.nshpkg",
+            "./lib/../index.nshpkg",
+            "./lib//index.nshpkg",
+            "/index.nshpkg",
+            "./C:/index.nshpkg",
+            "./lib\\index.nshpkg",
+            "./index.nshpkg:part.nshpkg",
+            "./nsh.json",
+            "./missing.nshpkg",
+        ] {
+            let mut bad = entry.clone();
+            bad["extension"] = json!(path);
+            reject(json!({"dshNsh":bad}));
+        }
+    }
+
+    #[test]
+    fn rejects_linked_directories_even_within_the_package() {
+        let (tmp, dir) = profile();
+        let package = json!({"name":"example","dshNsh":{"id":"example.tools","root":ROOT,"extension":"./lib/index.nshpkg"}});
+        fs::write(dir.join("package.json"), package.to_string()).unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&dir, dir.join("lib")).unwrap();
+        #[cfg(windows)]
+        if let Err(error) = std::os::windows::fs::symlink_dir(&dir, dir.join("lib")) {
+            if error.raw_os_error() == Some(1314) {
+                return;
+            }
+            panic!("{error}");
+        }
+        assert!(artifact(tmp.path(), "example").is_err());
     }
 
     #[test]
